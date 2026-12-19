@@ -682,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.4"
+    server_version = "SkladDANAPO/0.7.5"
 
     def log_message(self, fmt, *args):
         pass
@@ -838,7 +838,7 @@ class H(BaseHTTPRequestHandler):
                 for p in q("SELECT code, name, variant, loc_p1, loc_p2, st_p1, st_p2 FROM products "
                            "WHERE (loc_p1<>'' AND loc_p1 IS NOT NULL) OR (loc_p2<>'' AND loc_p2 IS NOT NULL)"):
                     for sk, loc, n in (("Pozice 1", p["loc_p1"], p["st_p1"]), ("Pozice 2", p["loc_p2"], p["st_p2"])):
-                        if loc and not first_loc(loc) and not re.match(r"^\s*A-\d", loc, re.I):
+                        if loc and not first_loc(loc) and not je_doma(loc):
                             out.append({"code": p["code"], "name": p["name"], "variant": p["variant"],
                                         "sklad": sk, "pozice": loc, "kusu": n})
                 out.sort(key=lambda r: natkey(r["code"]))
@@ -965,6 +965,13 @@ class H(BaseHTTPRequestHandler):
                     odkud = SKLAD_NEZARAZENE
                 elif first_loc(p.get("loc_p2")) == box and first_loc(p.get("loc_p1")) != box:
                     odkud = "Pozice 2"
+                loc1 = first_loc(p.get("loc_p1"))
+                if not box.startswith("N-") and not loc1 and not je_doma(p.get("loc_p1")) and (platna_pozice(box) or je_doma(box)):
+                    # zboží bez pozice – našlo se tady → zapsat pozici do Shoptetu (Pozice 1)
+                    ex("DELETE FROM pending WHERE done=0 AND kind='pozice' AND product=?", (it["kod"],))
+                    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                       " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       (now(), user, it["kod"], 0, SKLAD_P1, SKLAD_P1, box, hid, "pozice", "", box))
                 if odkud:
                     ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
                        " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -1154,6 +1161,12 @@ def rezervovano(open_orders):
     return r
 
 
+def je_doma(loc):
+    """Doma = pozice začínající „A-“ (A-11-E-3(K), A-stul…). Výjimka: staré značení „A-alza…“ je sklad B."""
+    loc = (loc or "").strip().upper()
+    return bool(re.match(r"^A\s*-", loc)) and not re.match(r"^A\s*-\s*ALZA", loc)
+
+
 def mista_zbozi(code, need, rez):
     """Kde zboží fyzicky leží (sklad B + bedny nezařazených) a plán, odkud ho vzít.
     Shoptet už objednané kusy odečetl z Pozice 1 → na pozici z Pozice 1 se rezervované kusy přičítají zpět."""
@@ -1167,9 +1180,9 @@ def mista_zbozi(code, need, rez):
     # doma = jakákoli pozice začínající „A-“ + číslo (i nestandardní, např. A-11-E-3(K))
     raw1 = (p.get("loc_p1") or "").strip().upper()
     raw2 = (p.get("loc_p2") or "").strip().upper()
-    if re.match(r"^A-\d", raw1):
+    if je_doma(raw1):
         mista["A-" + raw1[2:]] = max(0.0, (p.get("st_p1") or 0) + rez.get(code, 0))
-    if re.match(r"^A-\d", raw2) and (p.get("st_p2") or 0) > 0:
+    if je_doma(raw2) and (p.get("st_p2") or 0) > 0:
         mista["A2-" + raw2[2:]] = p.get("st_p2") or 0
     # už vychystané kusy (v testovacím režimu Shoptet o nich neví podle boxu) – odečíst
     for r in q("SELECT box, SUM(qty) n FROM picks WHERE product=? AND undone=0 AND order_code IN "

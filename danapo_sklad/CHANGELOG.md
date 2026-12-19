@@ -1,3 +1,7 @@
+## 0.7.5
+- Doma = jakákoli pozice „A-…“ (A-stul, A-11-E-3(K)); výjimka staré „A-alza“ = sklad B.
+- Vychystání zboží bez pozice z místa, kde se našlo → zápis pozice do Shoptetu (Pozice 1) v „K zápisu do Shoptetu“.
+
 ## 0.7.4
 - Oprava: změny z 0.7.3 se do verze nedostaly (pozice A-… doma, bez skákání na začátek).
 

@@ -493,7 +493,7 @@ async zbozi(code){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const rows=await api('api/pending');
-  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)'}[r.kind||'presun']||r.kind);
+  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
     return `${fmt(r.qty)} ks · ${esc(r.from_stock)} → ${esc(r.to_stock)}: <span class="code">${esc(r.location||'(bez pozice)')}</span>`; };
   $('#view').innerHTML=`<div class="card"><p class="mut">Změny z aplikace, které je potřeba zapsat do Shoptetu. Zapisuje je Claude (napiš mu „zapiš přesuny ze skladu“). Po zápisu je označ jako zapsané.</p>
@@ -576,7 +576,7 @@ function pickRow(it,obj,detail){
   if(it.hotovo) stav=`<span class="pill ok">✔ nachystáno</span> ${it.picks.map(p=>`<span class="mut">${fmt(p.qty)} ks z ${esc(p.box)} (${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
   else if(it.jen_doma) stav=`<span class="pill">🏠 doma – připraví David</span>`;
   else if(!it.plan.length) stav=`<span class="pill bad">Bez pozice – hledat</span>${it.loc_shoptet?` <span class="mut">Shoptet: ${esc(it.loc_shoptet)}</span>`:''}
-      <div class="manual"><input id="nb_${obj}_${it.idx}" placeholder="kde jsem to našel (pozice)"><button class="btn small ok" onclick="vzato('${esc(obj)}',${it.idx},$('#nb_${obj}_${it.idx}').value,${need})">Vzato odtud</button></div>`;
+      <div class="manual"><input id="nb_${obj}_${it.idx}" placeholder="kde jsem to našel (B-1-4-D(5), doma A-…)"><button class="btn small ok" onclick="vzato('${esc(obj)}',${it.idx},$('#nb_${obj}_${it.idx}').value,${need})">Vzato odtud</button></div>`;
   else { const p0=it.plan[0]; const all=it.mista.find(m=>m.box===p0.box); const vypr=all&&all.ks<=p0.ks;
     stav=`<div>Vezmi <b>${fmt(p0.ks)} ks</b> z <span class="code" style="font-size:18px">${esc(p0.box)}</span> ${vypr?'<span class="pill ok">vyprázdní bednu</span>':''}</div>
       ${it.plan.slice(1).map(p=>`<div>+ <b>${fmt(p.ks)} ks</b> z <span class="code">${esc(p.box)}</span></div>`).join('')}
