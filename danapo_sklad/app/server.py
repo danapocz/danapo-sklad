@@ -311,9 +311,18 @@ def unsorted_code(loc):
     return v if v.upper().startswith("N-") else "N-" + v
 
 
+POZICE_RE = re.compile(r"^[A-Z]-\d+-[A-Z0-9]+(-[A-Z0-9]+)*(\(\d+\))?$", re.I)
+
+
+def platna_pozice(code):
+    """Platná pozice skladu: budova-patro-regál-police(bedna), např. B-1-4-D(5), B-1-20-D, šuplík B-1-A1-1."""
+    return bool(POZICE_RE.match(code or ""))
+
+
 def first_loc(loc):
-    """Pozice ze Shoptetu – když je jich víc (oddělené čárkou), bere se první."""
-    return norm_code(re.split(r"[,;]", loc or "")[0])
+    """Pozice ze Shoptetu – když je jich víc (oddělené čárkou), bere se první. Neplatná hodnota → ''."""
+    c = norm_code(re.split(r"[,;]", loc or "")[0]).upper()
+    return c if platna_pozice(c) else ""
 
 
 def is_unsorted_target(t):
@@ -361,6 +370,10 @@ def sync_contents():
         add(r["dst_box"], r["product"], r["qty"])
     manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
     with LOCK:
+        # dříve založené „police“ z neplatných pozic (0, kód produktu…) pryč
+        for (c,) in CON.execute("SELECT code FROM boxes WHERE created_by='Shoptet' AND kind<>'nezarazena'").fetchall():
+            if not platna_pozice(c):
+                CON.execute("DELETE FROM boxes WHERE code=?", (c,))
         for (b, _), n in want.items():
             if n > 0 and b not in manual:
                 ensure_box(b)
@@ -609,7 +622,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.1"
+    server_version = "SkladDANAPO/0.4.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -699,6 +712,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(q(
                     "SELECT code,name,variant,img,st_unsorted,st_p1,loc_p1 FROM products "
                     "WHERE code LIKE ? OR name LIKE ? OR ean LIKE ? OR variant LIKE ? ORDER BY st_unsorted DESC LIMIT 30", (t, t, t, t)))
+            if path == "/api/chybne_pozice":
+                out = []
+                for p in q("SELECT code, name, variant, loc_p1, loc_p2, st_p1, st_p2 FROM products "
+                           "WHERE (loc_p1<>'' AND loc_p1 IS NOT NULL) OR (loc_p2<>'' AND loc_p2 IS NOT NULL)"):
+                    for sk, loc, n in (("Pozice 1", p["loc_p1"], p["st_p1"]), ("Pozice 2", p["loc_p2"], p["st_p2"])):
+                        if loc and not first_loc(loc):
+                            out.append({"code": p["code"], "name": p["name"], "variant": p["variant"],
+                                        "sklad": sk, "pozice": loc, "kusu": n})
+                out.sort(key=lambda r: natkey(r["code"]))
+                return self.send(out)
             if path == "/api/history":
                 return self.send(q("SELECT * FROM history ORDER BY id DESC LIMIT 200"))
             if path == "/api/pending":
@@ -766,6 +789,10 @@ class H(BaseHTTPRequestHandler):
                 src, dst = norm_code(d["src"]), norm_code(d["dst"])
                 if is_unsorted_target(dst):
                     dst = unsorted_code(dst)
+                else:
+                    dst = dst.upper()
+                    if not platna_pozice(dst):
+                        return self.err(f"„{dst}“ není platné místo. Piš ve tvaru B-1-4-D(5), B-1-20-D, šuplík B-1-A1-1, nebo Velké / Bedna 15.")
                 prod, qty = d["product"].strip(), float(d.get("qty", 1))
                 if src.lower() == dst.lower():
                     return self.err("Zdroj a cíl jsou stejné")

@@ -373,7 +373,10 @@ async nastaveni(){
    <p class="mut">Nahraj export produktů ze Shoptetu (CSV nebo XLSX). Potřebné sloupce: code, name, ean, weight, width, height, depth, stock:… a stockLocation:… (pozice). Prázdné hodnoty nic nemažou.</p>
    <input type="file" id="f" accept=".csv,.xls,.xlsx"> <button class="btn small" onclick="upload()">Nahrát</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
-   </div>`;
+   </div>
+   <div class="card"><h2>Chybné pozice ve Shoptetu</h2><p class="mut">Hodnoty v poli „Pozice“ (sklad Pozice 1 / 2), které nejsou místem ve skladu (např. 0 nebo kód produktu). Oprav je v Shoptetu na tvar B-1-4-D(5).</p><div id="chyby">načítám…</div></div>`;
+  const ch=await api('api/chybne_pozice');
+  $('#chyby').innerHTML=ch.length?`<table class="tbl"><tr><th>Kód</th><th>Název</th><th>Sklad</th><th>Pozice</th><th>ks</th></tr>${ch.map(r=>`<tr><td style="white-space:nowrap">${kc(r.code)}</td><td>${vr(r)}${esc(r.name||'')}</td><td>${esc(r.sklad)}</td><td class="code" style="color:var(--bad)">${esc(r.pozice)}</td><td>${fmt(r.kusu)}</td></tr>`).join('')}</table>`:'<span class="mut">Žádné chyby 👍</span>';
 }
 };
 

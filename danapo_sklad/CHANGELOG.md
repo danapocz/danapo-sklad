@@ -1,3 +1,8 @@
+## 0.4.2
+- Platí jen pozice ve tvaru B-1-4-D(5) / B-1-20-D / B-1-A1-1; nesmysly z pole Pozice (0, kód produktu…) se ignorují.
+- Nastavení: seznam chybných pozic ve Shoptetu k opravě.
+- Ruční zadání neplatného místa aplikace odmítne s nápovědou.
+
 ## 0.4.1
 - Při zařazování beden nezařazených se navrhují jen místa ve skladu B.
 
