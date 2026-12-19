@@ -1,5 +1,5 @@
 name: Sklad DANAPO
-version: "0.6.3"
+version: "0.7.0"
 slug: danapo_sklad
 description: Skladový systém DANAPO – bedny, pozice, příjem a zařazení zboží
 url: https://github.com/danapocz/danapo-sklad
@@ -18,9 +18,11 @@ map:
   - backup:rw
 options:
   export_url: ""
+  orders_url: ""
   objem_mala_bedna: "40x30x17"
   objem_velka_bedna: "60x40x22"
 schema:
   export_url: str?
+  orders_url: str?
   objem_mala_bedna: str
   objem_velka_bedna: str

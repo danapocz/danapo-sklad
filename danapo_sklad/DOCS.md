@@ -10,4 +10,5 @@
 
 ## Nastavení
 - `export_url` – CSV nebo XLSX export produktů ze Shoptetu (sloupce code, name, ean, weight, width, height, depth, stock:…, stockLocation:…).
+- `orders_url` – XML export objednávek (ordersFeed.xml), stejný jako pro pohled „K vychystání“ v HA.
 - `objem_mala_bedna`, `objem_velka_bedna` – vnitřní rozměry beden v cm (š x h x v).

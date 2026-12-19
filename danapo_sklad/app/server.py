@@ -393,10 +393,11 @@ def sync_contents():
             add(first_loc(p["loc_p1"]), p["code"], p["st_p1"])
         if (p["st_p2"] or 0) > 0 and p["loc_p2"]:
             add(first_loc(p["loc_p2"]), p["code"], p["st_p2"])
-    for r in q("SELECT src_box, dst_box, product, qty FROM pending "
-               "WHERE done=0 AND COALESCE(kind,'presun') IN ('presun','prerazeni')"):
+    for r in q("SELECT src_box, dst_box, product, qty, kind FROM pending "
+               "WHERE done=0 AND COALESCE(kind,'presun') IN ('presun','prerazeni','odpis')"):
         add(r["src_box"], r["product"], -r["qty"])
-        add(r["dst_box"], r["product"], r["qty"])
+        if r["kind"] != "odpis":
+            add(r["dst_box"], r["product"], r["qty"])
     manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
     with LOCK:
         # druh a velikost míst ze Shoptetu podle kódu (oprava starších záznamů bez velikosti)
@@ -681,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.6.3"
+    server_version = "SkladDANAPO/0.7.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -812,6 +813,10 @@ class H(BaseHTTPRequestHandler):
                         del a["zapl"]
                     return self.send(out)
                 return self.send(sorted(out.values(), key=lambda r: natkey(r["code"])))
+            if path == "/api/vychystani":
+                return self.send({"objednavky": vychystani_data(),
+                                  "posledni": (q1("SELECT v FROM meta WHERE k='orders_last'") or {}).get("v"),
+                                  "nastaveno": bool(options().get("orders_url"))})
             if path == "/api/debug":
                 return self.send({
                     "boxes_by_kind": q("SELECT kind, size, created_by, COUNT(*) n FROM boxes GROUP BY kind, size, created_by"),
@@ -943,6 +948,41 @@ class H(BaseHTTPRequestHandler):
                    (now(), user, prod, qty, from_stock, to_stock, loc, hid, kind, src, dst))
                 return self.send({"ok": True, "history_id": hid, "dst_code": dst, "src": box_info(src), "dst": box_info(dst)})
 
+            if path == "/api/vychystat":
+                oc, idx, box = d["order"], int(d["idx"]), norm_code(d.get("box", "")).upper() if not str(d.get("box", "")).startswith("N-") else d["box"]
+                o = q1("SELECT * FROM orders WHERE code=?", (oc,))
+                if not o:
+                    return self.err("Objednávka nenalezena")
+                it = json.loads(o["items"])[idx]
+                qty = float(d.get("qty") or it["ks"])
+                hid = log(user, "vychystani", it["kod"], qty, box, "obj. " + oc)
+                pid = ex("INSERT INTO picks(order_code,idx,product,qty,box,user,ts,history_id) VALUES(?,?,?,?,?,?,?,?)",
+                         (oc, idx, it["kod"], qty, box, user, now(), hid))
+                # Shoptet odečetl z Pozice 1 – když se bralo odjinud, je potřeba to v Shoptetu srovnat
+                p = product_row(it["kod"]) or {}
+                odkud = None
+                if box.startswith("N-"):
+                    odkud = SKLAD_NEZARAZENE
+                elif first_loc(p.get("loc_p2")) == box and first_loc(p.get("loc_p1")) != box:
+                    odkud = "Pozice 2"
+                if odkud:
+                    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                       " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       (now(), user, it["kod"], qty, odkud, SKLAD_P1, "", hid, "odpis", box, ""))
+                return self.send({"ok": True, "history_id": hid, "pick_id": pid})
+
+            if path == "/api/vychystat/zpet":
+                pk = q1("SELECT * FROM picks WHERE id=? AND undone=0", (int(d["id"]),))
+                if not pk:
+                    return self.err("Nelze vrátit")
+                ex("UPDATE picks SET undone=1 WHERE id=?", (pk["id"],))
+                ex("UPDATE history SET undone=1 WHERE id=?", (pk["history_id"],))
+                ex("DELETE FROM pending WHERE history_id=? AND done=0", (pk["history_id"],))
+                return self.send({"ok": True})
+
+            if path == "/api/objednavky/nacist":
+                return self.send({"nacteno": sync_orders(full=True)})
+
             if path == "/api/product/dims":
                 code = d["code"].strip()
                 vals = {}
@@ -1012,10 +1052,184 @@ class H(BaseHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------- zálohy a automatický import
+# ---------------------------------------------------------------- objednávky a vychystávání
+import xml.etree.ElementTree as ET
+from datetime import timedelta
+
+OTEVRENE_STAVY = {"Nevyřízená", "Vyřizuje se", "Převodem"}
+IGNOROVAT_OBJ = {"2588800952"}   # interní (návratové štítky)
+CON.executescript("""
+CREATE TABLE IF NOT EXISTS orders(code TEXT PRIMARY KEY, order_id TEXT, date TEXT, status TEXT, paid INTEGER,
+  shipping TEXT, billing TEXT, items TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS picks(id INTEGER PRIMARY KEY AUTOINCREMENT, order_code TEXT, idx INTEGER, product TEXT,
+  qty REAL, box TEXT, user TEXT, ts TEXT, history_id INTEGER, undone INTEGER DEFAULT 0);
+""")
+CON.commit()
+
+
+def _t(el, path):
+    x = el.find(path)
+    return (x.text or "").strip() if x is not None and x.text else ""
+
+
+def parse_orders(raw):
+    out = []
+    root = ET.fromstring(raw)
+    for o in root.iter("ORDER"):
+        items, ship, bill = [], "", ""
+        for i in o.iter("ITEM"):
+            typ = _t(i, "TYPE")
+            if typ == "shipping":
+                ship = _t(i, "NAME")
+            elif typ == "billing":
+                bill = _t(i, "NAME")
+            elif typ in ("product", "bazaar"):
+                var = _t(i, "VARIANT_NAME")
+                var = re.sub(r"^[^:]{1,60}:\s*", "", var) if var else ""
+                try:
+                    qty = float(_t(i, "AMOUNT").replace(",", ".") or 1)
+                except ValueError:
+                    qty = 1
+                items.append({"kod": _t(i, "CODE"), "nazev": _t(i, "NAME"), "varianta": var, "ks": qty})
+        out.append({"code": _t(o, "CODE"), "order_id": _t(o, "ORDER_ID"), "date": _t(o, "DATE"),
+                    "status": _t(o, "STATUS"), "paid": 1 if _t(o, "TOTAL_PRICE/PAID") == "1" else 0,
+                    "shipping": ship, "billing": bill, "items": items})
+    return out
+
+
+def fetch_orders(since):
+    url = options().get("orders_url", "").strip()
+    if not url:
+        raise ValueError("Chybí adresa exportu objednávek (orders_url).")
+    fmt = (q1("SELECT v FROM meta WHERE k='orders_fmt'") or {}).get("v")
+    fmts = [fmt] if fmt else ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"]
+    last_err = None
+    for f in fmts:
+        try:
+            u = url + ("&" if "?" in url else "?") + "updateTimeFrom=" + urllib.parse.quote(since.strftime(f))
+            with urllib.request.urlopen(u, timeout=120) as r:
+                data = parse_orders(r.read())
+            ex("INSERT OR REPLACE INTO meta VALUES('orders_fmt',?)", (f,))
+            return data
+        except Exception as e:  # noqa
+            last_err = e
+    raise last_err
+
+
+def sync_orders(full=False):
+    last = (q1("SELECT v FROM meta WHERE k='orders_last'") or {}).get("v")
+    start = datetime.now()
+    since = start - timedelta(days=14) if (full or not last) else datetime.strptime(last, "%Y-%m-%d %H:%M:%S") - timedelta(minutes=15)
+    data = fetch_orders(since)
+    with LOCK:
+        for o in data:
+            if not o["code"]:
+                continue
+            CON.execute("INSERT OR REPLACE INTO orders(code,order_id,date,status,paid,shipping,billing,items,updated) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        (o["code"], o["order_id"], o["date"], o["status"], o["paid"], o["shipping"], o["billing"],
+                         json.dumps(o["items"], ensure_ascii=False), now()))
+        if full:   # smazané objednávky: otevřené v okně, které v plném načtení chybí
+            seen = {o["code"] for o in data}
+            for (c, d) in CON.execute("SELECT code, date FROM orders WHERE status IN (%s)" %
+                                      ",".join("?" * len(OTEVRENE_STAVY)), tuple(OTEVRENE_STAVY)).fetchall():
+                if c not in seen and d >= since.strftime("%Y-%m-%d %H:%M:%S"):
+                    CON.execute("UPDATE orders SET status='(smazána)' WHERE code=?", (c,))
+        CON.execute("INSERT OR REPLACE INTO meta VALUES('orders_last',?)", (start.strftime("%Y-%m-%d %H:%M:%S"),))
+        CON.commit()
+    return len(data)
+
+
+def otevrene_objednavky():
+    ph = ",".join("?" * len(OTEVRENE_STAVY))
+    return [o for o in q(f"SELECT * FROM orders WHERE status IN ({ph}) ORDER BY date", tuple(OTEVRENE_STAVY))
+            if o["code"] not in IGNOROVAT_OBJ]
+
+
+def rezervovano(open_orders):
+    r = {}
+    for o in open_orders:
+        for it in json.loads(o["items"]):
+            r[it["kod"]] = r.get(it["kod"], 0) + it["ks"]
+    return r
+
+
+def mista_zbozi(code, need, rez):
+    """Kde zboží fyzicky leží (sklad B + bedny nezařazených) a plán, odkud ho vzít.
+    Shoptet už objednané kusy odečetl z Pozice 1 → na pozici z Pozice 1 se rezervované kusy přičítají zpět."""
+    p = product_row(code) or {}
+    loc1 = first_loc(p.get("loc_p1"))
+    mista = {}
+    for r in q("SELECT bi.box, bi.qty, b.kind FROM box_items bi JOIN boxes b ON b.code=bi.box WHERE bi.product=? AND bi.qty>0", (code,)):
+        mista[r["box"]] = r["qty"]
+    if loc1:
+        mista[loc1] = max(0.0, (p.get("st_p1") or 0) + rez.get(code, 0))
+    # už vychystané kusy (v testovacím režimu Shoptet o nich neví podle boxu) – odečíst
+    for r in q("SELECT box, SUM(qty) n FROM picks WHERE product=? AND undone=0 AND order_code IN "
+               "(SELECT code FROM orders WHERE status IN (%s)) GROUP BY box" % ",".join("?" * len(OTEVRENE_STAVY)),
+               (code, *OTEVRENE_STAVY)):
+        if r["box"] in mista:
+            mista[r["box"]] = max(0.0, mista[r["box"]] - r["n"])
+    doma = sum(v for k, v in mista.items() if k.upper().startswith("A-"))
+    sklad_b = {k: v for k, v in mista.items() if v > 0 and (k.upper().startswith("B-") or k.startswith("N-"))}
+    # nejlepší: bedna, která se tím vyprázdní (poslední kusy), pak nejmenší zásoba, pak po trase
+    order = sorted(sklad_b.items(), key=lambda kv: (0 if kv[1] <= need else 1, kv[1], natkey(kv[0])))
+    plan, zbyva = [], need
+    for k, v in order:
+        if zbyva <= 0:
+            break
+        t = min(v, zbyva)
+        plan.append({"box": k, "ks": t})
+        zbyva -= t
+    return {"doma": doma, "mista": [{"box": k, "ks": v} for k, v in sorted(sklad_b.items(), key=lambda kv: natkey(kv[0]))],
+            "plan": plan, "chybi": max(0, zbyva), "loc_shoptet": p.get("loc_p1") or ""}
+
+
+def patro_mista(box):
+    if box.startswith("N-"):
+        return "Bedny nezařazené"
+    m = re.match(r"^B-(\d+[A-Z]?)", box, re.I)
+    return f"Sklad B – {m.group(1)}. patro" if m else "Bez pozice – hledat"
+
+
+def vychystani_data():
+    oo = otevrene_objednavky()
+    rez = rezervovano(oo)
+    out = []
+    for o in oo:
+        items = json.loads(o["items"])
+        hotovo = 0
+        for idx, it in enumerate(items):
+            p = product_row(it["kod"]) or {}
+            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))["n"]
+            it.update(idx=idx, img=p.get("img"), vychystano=vz, hotovo=vz >= it["ks"])
+            it["picks"] = q("SELECT id, box, qty, user FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))
+            it["varianta"] = it.get("varianta") or p.get("variant") or ""
+            m = mista_zbozi(it["kod"], max(0, it["ks"] - vz), rez)
+            it.update(m)
+            it["jen_doma"] = (not it["hotovo"]) and m["doma"] >= it["ks"] and not m["plan"]
+            if it["hotovo"] or it["jen_doma"]:
+                hotovo += 1
+        o.update(items=items, hotovo=hotovo, celkem=len(items),
+                 admin=f"https://www.danapo.cz/admin/objednavky-detail/?id={o['order_id']}")
+        out.append(o)
+    return out
+
+
 def background():
     last_backup = ""
     last_import = 0.0
+    last_orders, last_full = 0.0, 0.0
     while True:
+        try:
+            if options().get("orders_url") and time.time() - last_orders > 110:
+                full = time.time() - last_full > 600
+                last_orders = time.time()
+                sync_orders(full=full)
+                if full:
+                    last_full = time.time()
+        except Exception as e:  # noqa
+            print("Objednávky:", e)
         try:
             day = datetime.now().strftime("%Y-%m-%d")
             if day != last_backup and os.path.isdir("/share"):
@@ -1033,7 +1247,7 @@ def background():
                 import_url()
         except Exception as e:  # noqa
             print("Pozadí:", e)
-        time.sleep(300)
+        time.sleep(60)
 
 
 if __name__ == "__main__":

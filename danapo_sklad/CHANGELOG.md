@@ -1,3 +1,9 @@
+## 0.7.0
+- Vychystávání (testovací režim): objednávky ze Shoptetu (stavy Nevyřízená, Vyřizuje se, Převodem) každé 2 min; po objednávkách i hromadně po trase.
+- Návrh, odkud vzít: bedna, která se vyprázdní, pak nejmenší zásoba, další kusy jinde, „doma“ (pozice A).
+- Vzato z jiného skladu (bedny nezařazené / Pozice 2) → oprava odpisu v „K zápisu do Shoptetu“.
+- Nové nastavení orders_url.
+
 ## 0.6.3
 - Oprava: bedny založené první verzí („import Shoptet“) neměly velikost → zaplnění null, šuplíky brané jako police.
 - Ladicí přehled /api/debug.
