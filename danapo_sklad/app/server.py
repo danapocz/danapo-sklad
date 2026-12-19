@@ -145,7 +145,7 @@ def _xlsx_rows(raw: bytes):
         for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
             shared.append("".join(t.text or "" for t in si.iter("{%s}t" % ns["m"])))
     sheets = sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet"))
-    root = ET.fromstring(z.read(sheets[0]))
+    M = "{%s}" % ns["m"]
 
     def colidx(ref):
         n = 0
@@ -156,26 +156,31 @@ def _xlsx_rows(raw: bytes):
                 break
         return n - 1
 
-    for row in root.iter("{%s}row" % ns["m"]):
-        vals = {}
-        for c in row.findall("m:c", ns):
-            t = c.get("t")
-            if t == "inlineStr":
-                v = "".join(x.text or "" for x in c.iter("{%s}t" % ns["m"]))
-            else:
-                ve = c.find("m:v", ns)
-                v = ve.text if ve is not None else ""
-                if t == "s" and v != "":
-                    v = shared[int(v)]
-                elif t in (None, "n") and v:
-                    try:
-                        f = float(v)
-                        v = str(int(f)) if f.is_integer() else str(f)
-                    except ValueError:
-                        pass
-            vals[colidx(c.get("r") or "A")] = v or ""
-        if vals:
-            yield [vals.get(i, "") for i in range(max(vals) + 1)]
+    # čte list postupně řádek po řádku, aby velký export nezabral moc paměti
+    with z.open(sheets[0]) as fh:
+        for ev, row in ET.iterparse(fh, events=("end",)):
+            if row.tag != M + "row":
+                continue
+            vals = {}
+            for c in row.findall(M + "c"):
+                t = c.get("t")
+                if t == "inlineStr":
+                    v = "".join(x.text or "" for x in c.iter(M + "t"))
+                else:
+                    ve = c.find(M + "v")
+                    v = ve.text if ve is not None else ""
+                    if t == "s" and v != "":
+                        v = shared[int(v)]
+                    elif t in (None, "n") and v:
+                        try:
+                            f = float(v)
+                            v = str(int(f)) if f.is_integer() else str(f)
+                        except ValueError:
+                            pass
+                vals[colidx(c.get("r") or "A")] = v or ""
+            row.clear()
+            if vals:
+                yield [vals.get(i, "") for i in range(max(vals) + 1)]
 
 
 def import_csv(raw: bytes):
@@ -385,7 +390,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.1.1"
+    server_version = "SkladDANAPO/0.1.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -407,7 +412,10 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # klient se odpojil dřív
 
     def err(self, msg, status=400):
         self.send({"chyba": msg}, status)

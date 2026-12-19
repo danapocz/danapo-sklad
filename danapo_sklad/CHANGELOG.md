@@ -1,3 +1,8 @@
+## 0.1.2
+- Čas v českém pásmu (dříve UTC).
+- Import XLSX čte postupně – výrazně méně paměti.
+- Odpojení klienta už nepíše chybu do logu.
+
 ## 0.1.1
 - Import exportu produktů i ve formátu XLSX (stávající export Shoptetu).
 
