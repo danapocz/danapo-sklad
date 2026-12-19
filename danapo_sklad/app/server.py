@@ -93,8 +93,16 @@ CREATE TABLE IF NOT EXISTS pending(
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 )
+if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
+    CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
+    CON.execute("ALTER TABLE pending ADD COLUMN data TEXT")
+if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
+    CON.execute("ALTER TABLE pending ADD COLUMN src_box TEXT")
+    CON.execute("ALTER TABLE pending ADD COLUMN dst_box TEXT")
+    CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
+                " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("loc_un", "img", "variant"):
+for _c in ("loc_un", "img", "variant", "brand", "category"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -222,6 +230,7 @@ def import_csv(raw: bytes):
     c_lu = col("stockLocation:" + SKLAD_NEZARAZENE)
     c_def, c_img1 = col("defaultImage"), col("image")
     c_vars = [c for c in cols if c.startswith("variant:")]
+    c_brand, c_cat = col("manufacturer"), col("defaultCategory", "categoryText")
     n = 0
     ts = now()
     last_name = {}
@@ -255,6 +264,8 @@ def import_csv(raw: bytes):
                 loc_un=(r.get(c_lu) or "").strip() if c_lu else None,
                 img=img or None,
                 variant=var or None,
+                brand=(r.get(c_brand) or "").strip() if c_brand else None,
+                category=(r.get(c_cat) or "").strip() if c_cat else None,
             )
             old = q1("SELECT * FROM products WHERE code=?", (code,))
             if old:
@@ -269,21 +280,14 @@ def import_csv(raw: bytes):
                     )
             else:
                 CON.execute(
-                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,img,variant,updated)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,img,variant,brand,category,updated)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (code, *vals.values(), ts),
                 )
             n += 1
         CON.execute("INSERT OR REPLACE INTO meta VALUES('last_import',?)", (ts,))
         CON.commit()
-    # pozice ze Shoptetu → založ police/bedny, které ještě neznáme
-    for r in q("SELECT DISTINCT loc_p1 AS l FROM products WHERE loc_p1<>'' UNION SELECT DISTINCT loc_p2 FROM products WHERE loc_p2<>''"):
-        loc = norm_code(r["l"])
-        if loc and not q1("SELECT 1 FROM boxes WHERE code=?", (loc,)):
-            kind = "bedna" if "(" in loc else "police"
-            ex("INSERT INTO boxes(code,kind,size,created,created_by) VALUES(?,?,?,?,?)",
-               (loc, kind, "", ts, "import Shoptet"))
-    beden = sync_unsorted() if c_lu else 0
+    beden = sync_contents()
     return {"radku": n, "cas": ts, "sloupce_pozice": bool(c_l1), "bedny_nezarazene": beden}
 
 
@@ -307,33 +311,65 @@ def unsorted_code(loc):
     return v if v.upper().startswith("N-") else "N-" + v
 
 
-def sync_unsorted():
-    """Obsah beden nezařazených = stav ze Shoptetu (sklad Bedny nezařazené + jeho pozice)
-    mínus přesuny zařazené v aplikaci, které ještě nejsou zapsané do Shoptetu."""
-    ts = now()
+def first_loc(loc):
+    """Pozice ze Shoptetu – když je jich víc (oddělené čárkou), bere se první."""
+    return norm_code(re.split(r"[,;]", loc or "")[0])
+
+
+def is_unsorted_target(t):
+    t = (t or "").strip()
+    return t.upper().startswith("N-") or bool(re.match(r"(?i)^(velk|bedna\s)", t))
+
+
+def box_kind_for(code):
+    if code.startswith("N-"):
+        return "nezarazena", ""
+    if re.search(r"-[A-H]\d-\d+$", code):   # šuplík, např. B-1-A1-1
+        return "bedna", "suplik"
+    if "(" in code:
+        return "bedna", "mala"
+    return "police", ""
+
+
+def ensure_box(code, user="Shoptet"):
+    if not CON.execute("SELECT 1 FROM boxes WHERE code=?", (code,)).fetchone():
+        kind, size = box_kind_for(code)
+        CON.execute("INSERT INTO boxes(code,kind,size,note,created,created_by) VALUES(?,?,?,?,?,?)",
+                    (code, kind, size, "", now(), user))
+
+
+def sync_contents():
+    """Obsah všech beden a polic podle Shoptetu (sklady + pozice) plus přesuny z aplikace,
+    které ještě nejsou zapsané do Shoptetu. Ručně založené bedny nezařazených (N-001…) se nemění."""
     want = {}
-    for p in q("SELECT code, st_unsorted, loc_un FROM products WHERE st_unsorted>0"):
-        want[(unsorted_code(p["loc_un"]), p["code"])] = p["st_unsorted"]
-    for r in q("SELECT h.src AS box, pe.product, SUM(pe.qty) AS n FROM pending pe JOIN history h ON h.id=pe.history_id "
-               "WHERE pe.done=0 AND pe.from_stock=? GROUP BY h.src, pe.product", (SKLAD_NEZARAZENE,)):
-        k = (r["box"], r["product"])
-        if k in want:
-            want[k] -= r["n"]
-    boxes = {b for b, _ in want}
+
+    def add(box, prod, n):
+        if box and n:
+            want[(box, prod)] = want.get((box, prod), 0) + n
+
+    for p in q("SELECT code, st_unsorted, loc_un, st_p1, loc_p1, st_p2, loc_p2 FROM products "
+               "WHERE st_unsorted>0 OR st_p1>0 OR st_p2>0"):
+        if (p["st_unsorted"] or 0) > 0:
+            add(unsorted_code(p["loc_un"]), p["code"], p["st_unsorted"])
+        if (p["st_p1"] or 0) > 0 and p["loc_p1"]:
+            add(first_loc(p["loc_p1"]), p["code"], p["st_p1"])
+        if (p["st_p2"] or 0) > 0 and p["loc_p2"]:
+            add(first_loc(p["loc_p2"]), p["code"], p["st_p2"])
+    for r in q("SELECT src_box, dst_box, product, qty FROM pending "
+               "WHERE done=0 AND COALESCE(kind,'presun') IN ('presun','prerazeni')"):
+        add(r["src_box"], r["product"], -r["qty"])
+        add(r["dst_box"], r["product"], r["qty"])
+    manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
     with LOCK:
-        for b in boxes:
-            if not CON.execute("SELECT 1 FROM boxes WHERE code=?", (b,)).fetchone():
-                CON.execute("INSERT INTO boxes(code,kind,size,note,created,created_by) VALUES(?,?,?,?,?,?)",
-                            (b, "nezarazena", "", "obsah ze Shoptetu" if b != "N-BEZ" else "zboží bez čísla bedny",
-                             ts, "Shoptet"))
-        shop_boxes = [r[0] for r in CON.execute("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by='Shoptet'")]
-        for b in shop_boxes:
-            CON.execute("DELETE FROM box_items WHERE box=?", (b,))
+        for (b, _), n in want.items():
+            if n > 0 and b not in manual:
+                ensure_box(b)
+        CON.execute("DELETE FROM box_items WHERE box NOT IN (SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet')")
         for (b, prod), n in want.items():
-            if n > 0:
+            if n > 0 and b not in manual:
                 CON.execute("INSERT INTO box_items(box,product,qty) VALUES(?,?,?)", (b, prod, n))
         CON.commit()
-    return len(boxes)
+    return len({b for (b, _), n in want.items() if n > 0 and b.startswith("N-")})
 
 
 def import_url():
@@ -355,10 +391,33 @@ def product_row(code):
     return q1("SELECT * FROM products WHERE code=?", (code,))
 
 
-def objem_kusu(p):
+CM3_NA_KG = 1000   # odhad objemu z váhy, když chybí rozměry
+SUPLIK = (10, 15, 20)
+
+
+def objem_kusu(p, odhad=True):
     if p and p.get("w") and p.get("h") and p.get("d"):
         return p["w"] * p["h"] * p["d"]
+    if odhad and p and p.get("weight"):
+        return max(20.0, p["weight"] * CM3_NA_KG)
     return None
+
+
+def je_maly(p):
+    """Malé zboží = vejde se do šuplíku 15 × 10 × 20 cm (nebo podle váhy do 0,3 kg, když chybí rozměry)."""
+    if (p.get("weight") or 0) > 0.25:
+        return False
+    if p.get("w") and p.get("h") and p.get("d"):
+        return all(a <= b for a, b in zip(sorted([p["w"], p["h"], p["d"]]), SUPLIK))
+    return bool(p.get("weight")) and p["weight"] <= 0.15
+
+
+def je_velky(p):
+    """Velké / těžké zboží patří na polici, ne do bedny."""
+    if (p.get("weight") or 0) >= 3:
+        return True
+    v = objem_kusu(p, odhad=False)
+    return bool(v) and v > 0.4 * objem_bedny("mala")
 
 
 def box_info(code):
@@ -366,7 +425,8 @@ def box_info(code):
     if not b:
         return None
     items = q(
-        "SELECT bi.product, bi.qty, p.name, p.variant, p.img, p.w, p.h, p.d, p.weight, p.fragile, p.loc_p1, p.st_unsorted "
+        "SELECT bi.product, bi.qty, p.name, p.variant, p.img, p.w, p.h, p.d, p.weight, p.fragile, p.loc_p1, "
+        "p.st_unsorted, p.pair_code, p.brand, p.category "
         "FROM box_items bi LEFT JOIN products p ON p.code=bi.product WHERE bi.box=? AND bi.qty>0",
         (code,),
     )
@@ -376,13 +436,13 @@ def box_info(code):
         v = objem_kusu(it)
         if v:
             used += v * it["qty"]
-        else:
+        if not (it.get("w") and it.get("h") and it.get("d")):
             bez_rozmeru += 1
         if (it.get("weight") or 0) >= TEZKE_KG:
             tezke = True
         if it.get("fragile"):
             krehke = True
-    b["items"] = items
+    b["items"] = sorted(items, key=lambda i: natkey(i["product"]))
     b["kusu"] = sum(i["qty"] for i in items)
     b["zaplneni"] = round(100 * used / vol) if vol else None
     b["bez_rozmeru"] = bez_rozmeru
@@ -390,29 +450,115 @@ def box_info(code):
     return b
 
 
-def suggest(product_code, exclude_box=None):
-    """Kam zboží uložit: 1) kde už leží (v aplikaci), 2) pozice ze Shoptetu, 3) nic."""
-    rows = q(
-        "SELECT bi.box FROM box_items bi JOIN boxes b ON b.code=bi.box "
-        "WHERE bi.product=? AND bi.qty>0 AND b.kind<>'nezarazena' AND bi.box<>?",
-        (product_code, exclude_box or ""),
-    )
-    if rows:
-        return {"kam": rows[0]["box"], "proc": "tady už stejné zboží leží"}
-    p = product_row(product_code)
-    if p and p.get("loc_p1"):
-        return {"kam": norm_code(p["loc_p1"]), "proc": "pozice ze Shoptetu"}
-    if p and p.get("loc_p2"):
-        return {"kam": norm_code(p["loc_p2"]), "proc": "pozice ze Shoptetu (Pozice 2)"}
-    return {"kam": "", "proc": "zatím nemá místo – vyber bednu s volným místem"}
+def box_stats():
+    """Přehled všech beden najednou: zaplnění, kategorie, výrobci, karty."""
+    st = {}
+    for r in q("SELECT b.code, b.kind, b.size, bi.product, bi.qty, p.w, p.h, p.d, p.weight, p.pair_code, p.brand, p.category, p.fragile "
+               "FROM boxes b LEFT JOIN box_items bi ON bi.box=b.code AND bi.qty>0 LEFT JOIN products p ON p.code=bi.product "
+               "WHERE b.kind<>'nezarazena' AND b.status='ve_skladu'"):
+        s_ = st.setdefault(r["code"], {"code": r["code"], "kind": r["kind"], "size": r["size"], "used": 0.0,
+                                       "pairs": set(), "brands": set(), "cats": set(), "heavy": False, "fragile": False})
+        if r["product"]:
+            s_["used"] += (objem_kusu(r) or 0) * r["qty"]
+            if r["pair_code"]:
+                s_["pairs"].add(r["pair_code"])
+            if r["brand"]:
+                s_["brands"].add(r["brand"])
+            if r["category"]:
+                s_["cats"].add(r["category"])
+            s_["heavy"] |= (r["weight"] or 0) >= TEZKE_KG
+            s_["fragile"] |= bool(r["fragile"])
+    for s_ in st.values():
+        vol = objem_bedny(s_["size"])
+        s_["vol"] = vol
+        s_["zaplneni"] = round(100 * s_["used"] / vol) if vol else None
+    return st
 
 
-def free_boxes(limit=8):
-    out = []
-    for b in q("SELECT code FROM boxes WHERE kind='bedna' AND status='ve_skladu'"):
-        i = box_info(b["code"])
-        if i["zaplneni"] is not None and i["zaplneni"] < PLNA_PROCENT:
-            out.append({"code": i["code"], "zaplneni": i["zaplneni"]})
+def suggest(product_code, exclude_box=None, stats=None, n=3):
+    """Návrhy, kam zboží uložit (nejlepší první):
+    1) kde už stejný kód leží, 2) kde leží jiná varianta stejné karty, 3) šuplík pro malé zboží,
+    4) bedna se stejnou kategorií/výrobcem a volným místem, 5) jakákoli bedna s volným místem."""
+    p = product_row(product_code) or {}
+    stats = stats if stats is not None else box_stats()
+    out, seen = [], set()
+
+    def push(code, proc, force=False):
+        if not code or code in seen or code == exclude_box:
+            return
+        s_ = stats.get(code)
+        z = s_["zaplneni"] if s_ else None
+        seen.add(code)
+        out.append({"kam": code, "proc": proc, "zaplneni": z})
+
+    for r in q("SELECT bi.box FROM box_items bi JOIN boxes b ON b.code=bi.box WHERE bi.product=? AND bi.qty>0 "
+               "AND b.kind<>'nezarazena'", (product_code,)):
+        push(r["box"], "stejné zboží tu už leží")
+    if p.get("loc_p1"):
+        push(first_loc(p["loc_p1"]), "pozice ze Shoptetu")
+    v = objem_kusu(p) or 50
+    tezky = (p.get("weight") or 0) >= TEZKE_KG
+
+    def vejde(s_):
+        return s_["zaplneni"] is None or (s_["used"] + v) / s_["vol"] * 100 <= PLNA_PROCENT
+
+    maly = je_maly(p)
+
+    def ok(s_):
+        if s_["kind"] != "bedna":
+            return False
+        if s_["size"] == "suplik" and not maly:
+            return False
+        if tezky and s_["fragile"]:
+            return False
+        if p.get("fragile") and s_["heavy"]:
+            return False
+        return vejde(s_)
+
+    cand = sorted(stats.values(), key=lambda s_: (s_["zaplneni"] if s_["zaplneni"] is not None else 50))
+    if je_velky(p):
+        for s_ in cand:
+            if s_["kind"] == "police" and p.get("category") and p["category"] in s_["cats"]:
+                push(s_["code"], "velké zboží → police se stejnou kategorií")
+        for s_ in cand:
+            if len(out) >= n - 1:
+                break
+            if s_["kind"] == "police":
+                push(s_["code"], "velké zboží → police")
+        if exclude_box != "N-Velké":
+            push("Velké", "velké zboží – zatím nechat mezi velkými")
+        return out[:n]
+    if p.get("pair_code"):
+        for s_ in cand:
+            if p["pair_code"] in s_["pairs"] and ok(s_):
+                push(s_["code"], "leží tu jiná varianta stejné karty")
+    if maly:
+        for s_ in cand:
+            if s_["size"] == "suplik" and ok(s_) and (not s_["pairs"] or (p.get("category") in s_["cats"])):
+                push(s_["code"], "malé zboží → šuplík")
+                break
+    for s_ in cand:
+        if len(out) >= n:
+            break
+        if ok(s_) and p.get("category") and p["category"] in s_["cats"] and (not p.get("brand") or p["brand"] in s_["brands"]):
+            push(s_["code"], "stejná kategorie a výrobce, je tu místo")
+    for s_ in cand:
+        if len(out) >= n:
+            break
+        if ok(s_) and p.get("category") and p["category"] in s_["cats"]:
+            push(s_["code"], "stejná kategorie, je tu místo")
+    for s_ in cand:
+        if len(out) >= n:
+            break
+        if ok(s_) and s_["size"] != "suplik":
+            push(s_["code"], "bedna s volným místem")
+    return out[:n]
+
+
+def free_boxes(limit=8, stats=None):
+    stats = stats if stats is not None else box_stats()
+    out = [{"code": s_["code"], "zaplneni": s_["zaplneni"]} for s_ in stats.values()
+           if s_["kind"] == "bedna" and s_["zaplneni"] is not None and s_["zaplneni"] < PLNA_PROCENT]
     out.sort(key=lambda x: x["zaplneni"])
     return out[:limit]
 
@@ -458,7 +604,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.3.2"
+    server_version = "SkladDANAPO/0.4.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -519,10 +665,12 @@ class H(BaseHTTPRequestHandler):
                 if not b:
                     return self.err("Bedna neexistuje", 404)
                 if b["kind"] == "nezarazena":
+                    stats = box_stats()
                     for it in b["items"]:
-                        it["navrh"] = suggest(it["product"], b["code"])
+                        it["navrhy"] = suggest(it["product"], b["code"], stats)
+                        it["navrh"] = it["navrhy"][0] if it["navrhy"] else {"kam": "", "proc": "zatím nemá místo", "zaplneni": None}
                     b["items"].sort(key=lambda it: (it["navrh"]["kam"] == "", natkey(it["navrh"]["kam"])))
-                    b["volne_bedny"] = free_boxes()
+                    b["volne_bedny"] = free_boxes(stats=stats)
                 return self.send(b)
             if path == "/api/boxes":
                 kind = qs.get("kind")
@@ -539,7 +687,7 @@ class H(BaseHTTPRequestHandler):
                 if not p:
                     return self.err("Zboží nenalezeno", 404)
                 p["kde"] = q("SELECT box, qty FROM box_items WHERE product=? AND qty>0", (code,))
-                p["navrh"] = suggest(code)
+                p["navrhy"] = suggest(code)
                 return self.send(p)
             if path == "/api/search":
                 t = "%" + qs.get("q", "").strip() + "%"
@@ -556,9 +704,10 @@ class H(BaseHTTPRequestHandler):
                 rows = q("SELECT * FROM pending WHERE done=0 ORDER BY id")
                 buf = io.StringIO()
                 w = csv.writer(buf, delimiter=";")
-                w.writerow(["id", "cas", "kdo", "code", "kusu", "ze_skladu", "do_skladu", "pozice"])
+                w.writerow(["id", "druh", "cas", "kdo", "code", "kusu", "ze_skladu", "do_skladu", "pozice", "udaje"])
                 for r in rows:
-                    w.writerow([r["id"], r["ts"], r["user"], r["product"], r["qty"], r["from_stock"], r["to_stock"], r["location"]])
+                    w.writerow([r["id"], r["kind"], r["ts"], r["user"], r["product"], r["qty"], r["from_stock"],
+                                r["to_stock"], r["location"], r["data"] or ""])
                 return self.send(None, ctype="text/csv; charset=utf-8",
                                  raw=buf.getvalue().encode("utf-8-sig"), filename="presuny_shoptet.csv")
             return self.err("Nenalezeno", 404)
@@ -608,31 +757,54 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"ok": True, "history_id": hid, "box": box_info(box), "product": product_row(prod)})
 
             if path == "/api/move":
-                # zařazení: z bedny (nezařazených) do bedny/police
+                # zařazení / přeřazení: z bedny do bedny, police nebo jiné bedny nezařazených (např. „Velké“)
                 src, dst = norm_code(d["src"]), norm_code(d["dst"])
+                if is_unsorted_target(dst):
+                    dst = unsorted_code(dst)
                 prod, qty = d["product"].strip(), float(d.get("qty", 1))
-                if src == dst:
+                if src.lower() == dst.lower():
                     return self.err("Zdroj a cíl jsou stejné")
                 sb = q1("SELECT * FROM boxes WHERE code=?", (src,))
                 have = q1("SELECT qty FROM box_items WHERE box=? AND product=?", (src, prod))
                 if not sb or not have or have["qty"] < qty:
                     return self.err(f"V bedně {src} není {qty:g} ks zboží {prod}")
+                with LOCK:
+                    ensure_box(dst, user)
+                    CON.commit()
                 db_ = q1("SELECT * FROM boxes WHERE code=?", (dst,))
-                if not db_:
-                    kind = "bedna" if "(" in dst else "police"
-                    ex("INSERT INTO boxes(code,kind,created,created_by) VALUES(?,?,?,?)", (dst, kind, now(), user))
-                    db_ = {"kind": kind}
-                if db_["kind"] == "nezarazena":
-                    return self.err("Cíl je bedna nezařazených – naskenuj cílovou bednu nebo polici")
                 add_qty(src, prod, -qty)
                 add_qty(dst, prod, qty)
                 hid = log(user, "zarazeni", prod, qty, src, dst, d.get("note", ""))
-                if sb["kind"] == "nezarazena":
-                    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id) VALUES(?,?,?,?,?,?,?,?)",
-                       (now(), user, prod, qty, SKLAD_NEZARAZENE, SKLAD_P1, dst, hid))
-                navrh = suggest(prod, src)
-                return self.send({"ok": True, "history_id": hid, "jinam": bool(navrh["kam"]) and navrh["kam"] != dst,
-                                  "src": box_info(src), "dst": box_info(dst)})
+                from_stock = SKLAD_NEZARAZENE if sb["kind"] == "nezarazena" else SKLAD_P1
+                to_stock = SKLAD_NEZARAZENE if db_["kind"] == "nezarazena" else SKLAD_P1
+                kind = "prerazeni" if from_stock == to_stock == SKLAD_NEZARAZENE else "presun"
+                loc = ("" if dst == "N-BEZ" else dst[2:]) if db_["kind"] == "nezarazena" else dst
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (now(), user, prod, qty, from_stock, to_stock, loc, hid, kind, src, dst))
+                return self.send({"ok": True, "history_id": hid, "dst_code": dst, "src": box_info(src), "dst": box_info(dst)})
+
+            if path == "/api/product/dims":
+                code = d["code"].strip()
+                vals = {}
+                for k in ("w", "h", "d", "weight"):
+                    v = d.get(k)
+                    if v not in (None, ""):
+                        v = float(str(v).replace(",", "."))
+                        if v <= 0 or v > (1000 if k == "weight" else 500):
+                            return self.err(f"Nesmyslná hodnota {k}: {v}")
+                        vals[k] = v
+                if not vals:
+                    return self.err("Vyplň aspoň jeden údaj")
+                ex("UPDATE products SET " + ",".join(f"{k}=?" for k in vals) + " WHERE code=?", (*vals.values(), code))
+                hid = log(user, "rozmery", code, 0, "", "", json.dumps(vals))
+                ex("DELETE FROM pending WHERE done=0 AND kind='rozmery' AND product=?", (code,))
+                p = product_row(code)
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,data)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (now(), user, code, 0, "", "", "", hid, "rozmery",
+                    json.dumps({k: p[k] for k in ("w", "h", "d", "weight")})))
+                return self.send(p)
 
             if path == "/api/undo":
                 h = q1("SELECT * FROM history WHERE id=?", (int(d["id"]),))
@@ -646,8 +818,11 @@ class H(BaseHTTPRequestHandler):
                     p = q1("SELECT * FROM pending WHERE history_id=?", (h["id"],))
                     if p and p["done"]:
                         # už zapsáno do Shoptetu → je potřeba zpětný přesun
-                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id) VALUES(?,?,?,?,?,?,?,?)",
-                           (now(), user, h["product"], h["qty"], SKLAD_P1, SKLAD_NEZARAZENE, h["src"], h["id"]))
+                        loc = h["src"][2:] if h["src"].startswith("N-") and h["src"] != "N-BEZ" else ("" if h["src"] == "N-BEZ" else h["src"])
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                           " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                           (now(), user, h["product"], h["qty"], p["to_stock"], p["from_stock"], loc, h["id"],
+                            p["kind"], h["dst"], h["src"]))
                     else:
                         ex("DELETE FROM pending WHERE history_id=?", (h["id"],))
                 else:
@@ -660,6 +835,8 @@ class H(BaseHTTPRequestHandler):
                 ids = [int(i) for i in d.get("ids", [])]
                 for i in ids:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), i))
+                if options().get("export_url"):
+                    threading.Thread(target=lambda: (time.sleep(60), import_url()), daemon=True).start()
                 return self.send({"ok": True, "n": len(ids)})
 
             if path == "/api/product/flag":

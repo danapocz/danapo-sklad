@@ -1,3 +1,11 @@
+## 0.4.0
+- Obsah všech beden a polic se načítá ze Shoptetu (Pozice 1/2 + pozice), plus nezapsané přesuny z aplikace.
+- Chytřejší návrhy místa (až 3): kde leží stejný kód, jiná varianta karty, šuplík pro malé zboží, bedna se stejnou kategorií/výrobcem a volným místem; velké zboží → police / Velké.
+- Zaplnění beden odhadnuté z váhy, když chybí rozměry.
+- Místo jde napsat ručně (i „Velké“ = přeřazení mezi nezařazenými).
+- Rozměry a váha jdou zapsat v aplikaci (klik na rozměry / „bez rozměrů“), čekají pak na zápis do Shoptetu.
+- Tlačítko pro kopírování kódu; kliknutí už neruší označení textu.
+
 ## 0.3.2
 - Fotka varianty z exportu Sklad_aplikace (defaultImage), jinak první fotka karty.
 - U variant se zobrazuje název varianty (ze sloupců variant:*), hledat jde i podle něj.
