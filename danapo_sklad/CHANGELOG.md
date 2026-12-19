@@ -1,3 +1,8 @@
+## 0.6.0
+- Výběr uživatele při otevření Skladu (bez hesla), zapamatuje se na zařízení, po 2 h nečinnosti se zeptá znovu; „změnit“ v záhlaví.
+- Historie ukládá jméno uživatele skladu i účet HA.
+- Nastavení: přidání a odebrání uživatelů.
+
 ## 0.5.0
 - Nová karta Mapa skladu: patro → plánek s regály (barva = zaplnění) → regál po policích E–A s bednami → obsah bedny. Šuplíkové regály A–H po blocích 1–3 × 8 šuplíků.
 

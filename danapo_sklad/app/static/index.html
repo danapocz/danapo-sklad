@@ -162,7 +162,9 @@ function layout(){document.body.classList.toggle('pc',PC())}
 window.addEventListener('resize',layout); layout();
 
 async function api(path,data,raw){
-  const opt=data===undefined?{}:{method:'POST',body:raw?data:JSON.stringify(data),headers:raw?{}:{'Content-Type':'application/json'}};
+  const h={'X-Sklad-User':encodeURIComponent(localStorage.getItem('skladUser')||'')};
+  if(data!==undefined&&!raw) h['Content-Type']='application/json';
+  const opt=data===undefined?{headers:h}:{method:'POST',body:raw?data:JSON.stringify(data),headers:h};
   const r=await fetch(path,opt); let j={};
   try{j=await r.json()}catch(e){}
   if(!r.ok) throw new Error(j.chyba||('Chyba '+r.status));
@@ -174,18 +176,31 @@ function focusScan(){ if(window.matchMedia('(pointer:fine)').matches||S.keepFocu
 function setTitle(t,back=true){ $('#title').textContent=t; $('#back').classList.toggle('hide',!back); }
 
 async function onScan(e){
-  e.preventDefault(); const v=$('#scan').value.trim(); $('#scan').value=''; if(!v) return;
+  e.preventDefault(); if(needUser()) return kdo({view:S.view,arg:S.arg}); touch(); const v=$('#scan').value.trim(); $('#scan').value=''; if(!v) return;
   try{ if(onScanHandler) await onScanHandler(v); else await scanAnything(v);}catch(err){msg(esc(err.message),'bad')}
   focusScan();
 }
 
 // ------------------------------------------------ obrazovky
-function go(view,arg){ S={view,arg}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj cokoli…'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
+const NECINNOST_MS=2*60*60*1000;   // po 2 h nečinnosti se znovu zeptá, kdo pracuje
+function touch(){ localStorage.setItem('skladActive',Date.now()); }
+function needUser(){ const u=localStorage.getItem('skladUser'); const t=+localStorage.getItem('skladActive')||0; return !u||Date.now()-t>NECINNOST_MS; }
+async function kdo(next){
+  setTitle('Kdo pracuje?',false); $('#who').textContent=''; onScanHandler=null;
+  const us=await api('api/users');
+  $('#view').innerHTML=`<div class="card"><h2>Kdo teď pracuje?</h2><p class="mut">Vyber se – všechny zápisy se uloží pod tvým jménem.</p>
+    <div class="grid">${us.map(u=>`<button class="btn" style="font-size:22px;text-align:center;padding:24px" onclick="setUser('${esc(u)}')">👤 ${esc(u)}</button>`).join('')}</div></div>`;
+  window._afterUser=next;
+}
+function setUser(u){ localStorage.setItem('skladUser',u); touch(); const n=window._afterUser; window._afterUser=null; n?go(n.view,n.arg):go('home'); }
+function logout(){ localStorage.removeItem('skladUser'); kdo(); }
+function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch();
+  $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj cokoli…'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
 
 const VIEWS={
 async home(){
   setTitle('Sklad DANAPO',false);
-  const me=await api('api/me'); $('#who').textContent='Přihlášen: '+me.user;
+  const me=await api('api/me');
   const nez=(await api('api/boxes?kind=nezarazena')).filter(b=>b.kusu>0||b.created_by!=='Shoptet');
   const pend=await api('api/pending');
   if(PC()){
@@ -429,9 +444,9 @@ async shoptet(){
 async historie(){
   setTitle('Historie');
   const rows=await api('api/history');
-  const nazvy={prijem:'Příjem',zarazeni:'Zařazení',vraceno:'Vráceno',nova_bedna:'Nová bedna',rozmery:'Rozměry'};
+  const nazvy={uzivatel:'Uživatel',prijem:'Příjem',zarazeni:'Zařazení',vraceno:'Vráceno',nova_bedna:'Nová bedna',rozmery:'Rozměry'};
   $('#view').innerHTML=`<div class="card"><table><tr><th>Kdy / kdo</th><th>Co</th><th>Zboží</th><th>Odkud → kam</th><th></th></tr>
-   ${rows.map(h=>`<tr style="${h.undone?'opacity:.45;text-decoration:line-through':''}"><td class="mut">${esc(h.ts)}<br>${esc(h.user)}</td><td>${nazvy[h.action]||h.action}</td>
+   ${rows.map(h=>`<tr style="${h.undone?'opacity:.45;text-decoration:line-through':''}"><td class="mut">${esc(h.ts)}<br><b>${esc(h.user)}</b>${h.ha_user&&h.ha_user!==h.user?` <span title="účet HA">(${esc(h.ha_user)})</span>`:''}</td><td>${nazvy[h.action]||h.action}</td>
    <td class="code">${esc(h.product)} ${h.qty?'· '+fmt(h.qty)+' ks':''}</td><td class="code">${esc(h.src||'')} → ${esc(h.dst||'')}</td>
    <td>${!h.undone&&(h.action==='prijem'||h.action==='zarazeni')?`<button class="btn small sec" onclick="undo(${h.id})">Vrátit</button>`:''}</td></tr>`).join('')}</table></div>`;
 },
@@ -445,7 +460,10 @@ async nastaveni(){
    <input type="file" id="f" accept=".csv,.xls,.xlsx"> <button class="btn small" onclick="upload()">Nahrát</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
    </div>
+   <div class="card"><h2>Uživatelé skladu</h2><div id="users">…</div>
+     <div class="manual"><input id="newuser" placeholder="jméno nového kolegy"><button class="btn small ok" onclick="addUser()">Přidat</button></div></div>
    <div class="card"><h2>Chybné pozice ve Shoptetu</h2><p class="mut">Hodnoty v poli „Pozice“ (sklad Pozice 1 / 2), které nejsou místem ve skladu (např. 0 nebo kód produktu). Oprav je v Shoptetu na tvar B-1-4-D(5).</p><div id="chyby">načítám…</div></div>`;
+  renderUsers(await api('api/users'));
   const pm=await api('api/prehled_mist');
   $('#chyby').insertAdjacentHTML('beforebegin',`<p>Místa ve skladu ze Shoptetu: <b>${pm.bedny}</b> beden, <b>${pm.police}</b> polic, <b>${pm.supliky}</b> šuplíků${pm.ukazka_supliku.length?' ('+pm.ukazka_supliku.map(esc).join(', ')+'…)':''}.</p>`);
   const ch=await api('api/chybne_pozice');
@@ -487,6 +505,8 @@ async function newUnsorted(){
   await go('prijem',{box:b.code});
   msg(`Založena bedna <span class="code">${esc(b.code)}</span> – napiš na ni tento kód (štítek BX:${esc(b.code)}). Teď skenuj zboží.`);
 }
+function renderUsers(us){ $('#users').innerHTML=us.map(u=>`<div class="row"><span class="grow">👤 ${esc(u)}</span><button class="btn small sec" onclick="if(confirm('Odebrat uživatele ${esc(u)}? Historie zůstane.'))api('api/users',{name:'${esc(u)}',action:'remove'}).then(renderUsers)">Odebrat</button></div>`).join(''); }
+async function addUser(){ const n=$('#newuser').value.trim(); if(!n) return; renderUsers(await api('api/users',{name:n})); $('#newuser').value=''; }
 async function undo(id){
   if(!confirm('Vrátit tento zápis?')) return;
   try{ await api('api/undo',{id}); msg('Vráceno.','warn'); if(S.view==='historie') go('historie'); else if(S.arg&&S.arg.box) go(S.view==='krok'?'zarazeni':S.view,{box:S.arg.box}); }catch(e){msg(esc(e.message),'bad')}

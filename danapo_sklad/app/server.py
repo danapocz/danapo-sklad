@@ -91,8 +91,15 @@ CREATE TABLE IF NOT EXISTS pending(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, product TEXT, qty REAL,
   from_stock TEXT, to_stock TEXT, location TEXT, history_id INTEGER, done INTEGER DEFAULT 0, done_ts TEXT);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, active INTEGER DEFAULT 1, created TEXT);
 """
 )
+if "ha_user" not in [r[1] for r in CON.execute("PRAGMA table_info(history)")]:
+    CON.execute("ALTER TABLE history ADD COLUMN ha_user TEXT")
+if not CON.execute("SELECT 1 FROM users").fetchone():
+    for _u in ("David", "Domča"):
+        CON.execute("INSERT INTO users(name,created) VALUES(?,datetime('now'))", (_u,))
+CTX = threading.local()   # účet HA aktuálního požadavku (pro historii)
 if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
     CON.execute("ALTER TABLE pending ADD COLUMN data TEXT")
@@ -637,8 +644,8 @@ def identify(raw):
 
 def log(user, action, product, qty, src, dst, note=""):
     return ex(
-        "INSERT INTO history(ts,user,action,product,qty,src,dst,note) VALUES(?,?,?,?,?,?,?,?)",
-        (now(), user, action, product, qty, src, dst, note),
+        "INSERT INTO history(ts,user,action,product,qty,src,dst,note,ha_user) VALUES(?,?,?,?,?,?,?,?,?)",
+        (now(), user, action, product, qty, src, dst, note, getattr(CTX, "ha", "")),
     )
 
 
@@ -661,18 +668,26 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.5.0"
+    server_version = "SkladDANAPO/0.6.0"
 
     def log_message(self, fmt, *args):
         pass
 
-    def user(self):
-        u = self.headers.get("X-Remote-User-Display-Name") or self.headers.get("X-Remote-User-Name") or "neznámý"
+    def ha_user(self):
+        u = self.headers.get("X-Remote-User-Display-Name") or self.headers.get("X-Remote-User-Name") or ""
         try:  # hlavičky přicházejí v UTF-8, Python je čte jako latin-1
             u = u.encode("latin-1").decode("utf-8")
         except Exception:
             pass
         return u
+
+    def user(self):
+        """Uživatel vybraný ve Skladu (hlavička X-Sklad-User), jinak účet HA."""
+        CTX.ha = self.ha_user()
+        u = urllib.parse.unquote(self.headers.get("X-Sklad-User") or "").strip()
+        if u and q1("SELECT 1 FROM users WHERE name=? AND active=1", (u,)):
+            return u
+        return CTX.ha or "neznámý"
 
     def send(self, obj, status=200, ctype="application/json; charset=utf-8", raw=None, filename=None):
         body = raw if raw is not None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -708,9 +723,11 @@ class H(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 with open(os.path.join(STATIC, "index.html"), "rb") as f:
                     return self.send(None, ctype="text/html; charset=utf-8", raw=f.read())
+            if path == "/api/users":
+                return self.send([r["name"] for r in q("SELECT name FROM users WHERE active=1 ORDER BY created, name")])
             if path == "/api/me":
                 return self.send({
-                    "user": self.user(),
+                    "user": self.user(), "ha_user": self.ha_user(),
                     "last_import": (q1("SELECT v FROM meta WHERE k='last_import'") or {}).get("v"),
                     "produktu": q1("SELECT COUNT(*) n FROM products")["n"],
                     "export_nastaven": bool(options().get("export_url")),
@@ -830,6 +847,17 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/import_url":
                 return self.send(import_url())
             d = self.jbody()
+
+            if path == "/api/users":
+                name = (d.get("name") or "").strip()
+                if not name:
+                    return self.err("Chybí jméno")
+                if d.get("action") == "remove":
+                    ex("UPDATE users SET active=0 WHERE name=?", (name,))
+                else:
+                    ex("INSERT INTO users(name,created) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET active=1", (name, now()))
+                log(user, "uzivatel", "", 0, "", name, d.get("action", "add"))
+                return self.send([r["name"] for r in q("SELECT name FROM users WHERE active=1 ORDER BY created, name")])
 
             if path == "/api/box/new":
                 kind = d.get("kind", "nezarazena")
