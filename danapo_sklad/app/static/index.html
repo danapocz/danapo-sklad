@@ -23,7 +23,7 @@ main{max-width:900px;margin:0 auto;padding:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
 .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
-.row .grow{flex:1;min-width:0}
+.row .grow,.grow{flex:1;min-width:0}
 .code{font-family:ui-monospace,Consolas,monospace;font-weight:700}
 .mut{color:var(--mut);font-size:13px}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
@@ -43,6 +43,27 @@ th{color:var(--mut);font-weight:600;font-size:12px}
 h2{font-size:18px;margin:4px 0 10px}
 .hide{display:none}
 @media (min-width:900px){.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+nav#side{display:none}
+nav#side a{display:block;padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;cursor:pointer;margin-bottom:2px}
+nav#side a:hover{background:#f3f4f6}
+nav#side a.on{background:#eef2ff;color:var(--pri)}
+nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
+.cols{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
+.tbl td{vertical-align:middle}
+.tbl input.t{width:140px;padding:8px;border:1px solid var(--line);border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.tbl input.n{width:60px;padding:8px;border:1px solid var(--line);border-radius:6px;text-align:center}
+.tbl tr.hl{background:#fffbe6}
+.res .row{cursor:pointer}.res .row:hover{background:#f7f8fa}
+@media (min-width:1000px){
+ body.pc{display:grid;grid-template-columns:240px 1fr;grid-template-rows:auto 1fr;min-height:100vh}
+ body.pc header{grid-column:1/3}
+ body.pc nav#side{display:block;background:#fff;border-right:1px solid var(--line);padding:14px 10px}
+ body.pc main{max-width:1300px;width:100%;padding:18px 26px;margin:0}
+ body.pc .back{display:none}
+ body.pc .cols{grid-template-columns:420px 1fr}
+ body.pc .cols3{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+}
+@media print{header,nav,.scan,#msg,.noprint{display:none!important} body.pc{display:block} .card{border:0;padding:0} .tbl input{border:0}}
 </style>
 </head>
 <body>
@@ -51,6 +72,15 @@ h2{font-size:18px;margin:4px 0 10px}
   <h1 id="title">Sklad DANAPO</h1>
   <span class="who" id="who"></span>
 </header>
+<nav id="side">
+  <a data-v="home" onclick="go('home')">🏠 Domů</a>
+  <a data-v="prijem" onclick="go('prijem')">📥 Příjem do bedny</a>
+  <a data-v="zarazeni" onclick="go('zarazeni')">📦 Zařadit bednu</a>
+  <div class="sep"></div>
+  <a data-v="shoptet" onclick="go('shoptet')">🔁 K zápisu do Shoptetu</a>
+  <a data-v="historie" onclick="go('historie')">🕘 Historie</a>
+  <a data-v="nastaveni" onclick="go('nastaveni')">⚙️ Nastavení a data</a>
+</nav>
 <main>
   <form class="scan" onsubmit="onScan(event)">
     <input id="scan" autocomplete="off" autocapitalize="off" placeholder="Naskenuj cokoli…" inputmode="text">
@@ -64,6 +94,9 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const fmt=n=>n==null?'–':(+n).toLocaleString('cs-CZ');
 let S={view:'home'};      // stav obrazovky
 let onScanHandler=null;   // co dělá sken na aktuální obrazovce
+const PC=()=>window.innerWidth>=1000;
+function layout(){document.body.classList.toggle('pc',PC())}
+window.addEventListener('resize',layout); layout();
 
 async function api(path,data,raw){
   const opt=data===undefined?{}:{method:'POST',body:raw?data:JSON.stringify(data),headers:raw?{}:{'Content-Type':'application/json'}};
@@ -84,7 +117,7 @@ async function onScan(e){
 }
 
 // ------------------------------------------------ obrazovky
-function go(view,arg){ S={view,arg}; msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj cokoli…'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
+function go(view,arg){ S={view,arg}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj cokoli…'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
 
 const VIEWS={
 async home(){
@@ -92,6 +125,21 @@ async home(){
   const me=await api('api/me'); $('#who').textContent='Přihlášen: '+me.user;
   const nez=await api('api/boxes?kind=nezarazena');
   const pend=await api('api/pending');
+  if(PC()){
+    const hist=(await api('api/history')).slice(0,12);
+    $('#view').innerHTML=`${me.produktu?'':'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu.</div>'}
+    <div class="cols3">
+     <div class="card"><h2>Bedny nezařazených</h2><table class="tbl"><tr><th>Bedna</th><th>Kusů</th><th>Založil</th><th></th></tr>
+      ${nez.map(b=>`<tr><td class="code">${esc(b.code)}</td><td>${fmt(b.kusu)}</td><td class="mut">${esc(b.created_by)}<br>${esc(b.created)}</td>
+      <td style="text-align:right"><button class="btn small sec" onclick="go('prijem',{box:'${esc(b.code)}'})">Doplnit</button> <button class="btn small" onclick="go('zarazeni',{box:'${esc(b.code)}'})">Zařadit</button></td></tr>`).join('')||'<tr><td colspan=4 class="mut">Žádná.</td></tr>'}</table>
+      <button class="btn ok small" style="margin-top:10px" onclick="newUnsorted()">➕ Nová bedna nezařazených</button></div>
+     <div>
+      <div class="card" style="cursor:pointer" onclick="go('shoptet')"><h2>K zápisu do Shoptetu</h2><div class="big">${pend.length}</div><div class="mut">přesunů čeká</div></div>
+      <div class="card"><h2>Poslední zápisy</h2><table class="tbl">${hist.map(h=>`<tr><td class="mut">${esc(h.ts.slice(5,16))}</td><td>${esc(h.user)}</td><td class="code">${esc(h.product||'')}</td><td class="code mut">${esc(h.src||'')} → ${esc(h.dst||'')}</td></tr>`).join('')||'<tr><td class="mut">Zatím nic.</td></tr>'}</table></div>
+      <div class="mut">Data ze Shoptetu: ${esc(me.last_import||'nenahrána')} · ${fmt(me.produktu)} kódů</div>
+     </div></div>`;
+    return;
+  }
   $('#view').innerHTML=`
   ${me.produktu?'' :'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu – otevři Nastavení a nahraj export produktů.</div>'}
   <div class="grid">
@@ -158,6 +206,31 @@ async zarazeni(arg){
     go('krok',{box:b.code,product:r.code});
   };
   const items=b.items;
+  if(PC()){
+    const free=(b.volne_bedny||[]).map(x=>`<span class="pill ok" style="margin:2px">${esc(x.code)} · ${x.zaplneni} %</span>`).join(' ');
+    $('#view').innerHTML=`
+    <div class="card" style="display:flex;align-items:center;gap:16px"><div class="big">${esc(b.code)}</div>
+      <div class="grow mut">${fmt(b.kusu)} ks · ${items.length} položek · seřazeno podle trasy · cíl můžeš opravit a uložit tlačítkem, nebo skenovat</div>
+      <button class="btn small sec noprint" onclick="window.print()">🖨 Tisk seznamu</button></div>
+    ${items.length?'':'<div class="msg ok">Bedna je prázdná – vše zařazeno 👍</div>'}
+    <div class="card"><table class="tbl"><tr><th>#</th><th>Kód</th><th>Název</th><th>Rozměry / váha</th><th>ks</th><th>Ulož do</th><th class="noprint"></th></tr>
+    ${items.map((i,k)=>`<tr id="r_${k}"><td class="mut">${k+1}</td><td class="code">${esc(i.product)}</td><td>${esc(i.name||'')}</td>
+      <td class="mut">${i.w?`${fmt(i.w)}×${fmt(i.h)}×${fmt(i.d)} cm`:'<span class="pill warn">bez rozměrů</span>'}<br>${i.weight?fmt(i.weight)+' kg':''}</td>
+      <td><input class="n" id="q_${k}" type="number" min="1" max="${i.qty}" value="${i.qty}"></td>
+      <td><input class="t" id="t_${k}" value="${esc(i.navrh.kam)}" placeholder="vyber místo"><div class="mut">${esc(i.navrh.proc)}</div></td>
+      <td class="noprint"><button class="btn small ok" onclick="saveRow(${k})">Uložit</button></td></tr>`).join('')}</table></div>
+    ${free?`<div class="card noprint"><h2>Bedny s volným místem</h2>${free}</div>`:''}`;
+    window.saveRow=async k=>{
+      const i=items[k], dst=$('#t_'+k).value.trim(), qty=+$('#q_'+k).value||i.qty;
+      if(!dst) return msg('Vyplň, kam zboží ukládáš.','bad');
+      if(i.navrh.kam && dst.toLowerCase()!==i.navrh.kam.toLowerCase() && !confirm(`Navrženo bylo ${i.navrh.kam}. Opravdu uložit do ${dst}?`)) return;
+      try{ const res=await api('api/move',{src:b.code,dst,product:i.product,qty});
+        await go('zarazeni',{box:b.code});
+        msg(`✔ ${fmt(qty)} ks <span class="code">${esc(i.product)}</span> → <span class="code">${esc(dst)}</span>`+(res.dst.zaplneni!=null?` (zaplnění ${res.dst.zaplneni} %)`:'')+` <button class="btn small sec" onclick="undo(${res.history_id})">Vrátit</button>`);
+      }catch(e){msg(esc(e.message),'bad')}
+    };
+    return;
+  }
   $('#view').innerHTML=`
    <div class="card"><div class="big">${esc(b.code)}</div><div class="mut">${fmt(b.kusu)} ks · ${items.length} položek · seřazeno podle trasy</div></div>
    ${items.length?'':'<div class="msg ok">Bedna je prázdná – vše zařazeno 👍</div>'}
@@ -268,12 +341,20 @@ function boxCard(b,withQty){
 }
 
 function renderReceive(b,lastId){
-  $('#view').innerHTML=`<div class="card"><div class="qty">Počet kusů dalšího skenu: <button onclick="pq(-1)">−</button><input id="pqty" type="number" min="1" value="1"><button onclick="pq(1)">+</button></div>
+  const left=`<div class="card"><div class="qty">Počet kusů dalšího skenu: <button onclick="pq(-1)">−</button><input id="pqty" type="number" min="1" value="1"><button onclick="pq(1)">+</button></div>
    <div class="mut" style="margin-top:6px">Každý sken přidá zvolený počet (pak se vrátí na 1). Neznámé zboží se zapíše s poznámkou „chybí karta“.</div></div>
-   ${boxCard(b,true)}
-   <button class="btn ok" onclick="go('home')">Hotovo</button>`;
+   <div class="card"><h2>Zboží bez štítku? Hledej</h2><input id="hledat" placeholder="název, kód nebo EAN…" style="width:100%;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px" oninput="hledej(this.value,'${esc(b.code)}')"><div class="res" id="res"></div></div>`;
+  const right=boxCard(b,true)+`<button class="btn ok" onclick="go('home')">Hotovo</button>`;
+  $('#view').innerHTML=PC()?`<div class="cols"><div>${left}</div><div>${right}</div></div>`:left+right;
   window.pq=d=>{const e=$('#pqty');e.value=Math.max(1,(+e.value||1)+d)};
 }
+let hT=null;
+function hledej(t,box){ clearTimeout(hT); if(t.trim().length<2){$('#res').innerHTML='';return}
+  hT=setTimeout(async()=>{ const r=await api('api/search?q='+encodeURIComponent(t));
+    $('#res').innerHTML=r.map(p=>`<div class="row" onclick="pridej('${esc(box)}','${esc(p.code)}')"><div class="grow"><span class="code">${esc(p.code)}</span><div class="mut">${esc(p.name||'')}</div></div><span class="mut">${p.st_unsorted?'nezař. '+fmt(p.st_unsorted)+' ks':''}</span><button class="btn small">+</button></div>`).join('')||'<div class="mut">Nic nenalezeno.</div>'; },250); }
+async function pridej(box,code){
+  const qty=+($('#pqty')?.value||1);
+  try{ const r=await api('api/receive',{box,product:code,qty}); msg(`+${qty} ks <span class="code">${esc(code)}</span> ${esc(r.product.name||'')}`); renderReceive(r.box);}catch(e){msg(esc(e.message),'bad')} }
 async function adj(box,product,d){
   try{ const r=await api('api/receive',{box,product,qty:d}); renderReceive(r.box); }catch(e){msg(esc(e.message),'bad')}
 }

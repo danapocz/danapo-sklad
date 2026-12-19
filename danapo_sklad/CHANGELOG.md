@@ -1,3 +1,7 @@
+## 0.2.0
+- Zobrazení pro PC: boční menu, přehled na úvodní stránce, příjem ve dvou sloupcích, zařazení bedny jako tabulka s ukládáním bez skenování a tiskem seznamu.
+- Hledání zboží podle názvu, kódu nebo EAN při příjmu (pro zboží bez štítku).
+
 ## 0.1.2
 - Čas v českém pásmu (dříve UTC).
 - Import XLSX čte postupně – výrazně méně paměti.
