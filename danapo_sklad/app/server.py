@@ -311,7 +311,13 @@ def unsorted_code(loc):
     return v if v.upper().startswith("N-") else "N-" + v
 
 
-POZICE_RE = re.compile(r"^[A-Z]-\d+-[A-Z0-9]+(-[A-Z0-9]+)*(\(\d+\))?$", re.I)
+POZICE_RE = re.compile(r"^[A-Z]-\d+[A-Z]?-[A-Z0-9]+(-[A-Z0-9]+)*(\(\d+\))?$", re.I)
+ZONA_VYSAVACE = re.compile(r"^B-2V-", re.I)   # 2. patro vpravo od schodů: díly na vysavače
+
+
+def je_vysavac(p):
+    t = ((p.get("category") or "") + " " + (p.get("name") or "")).lower()
+    return "vysava" in t or "vysáva" in t
 
 
 def platna_pozice(code):
@@ -520,8 +526,11 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
         return s_["zaplneni"] is None or (s_["used"] + v) / s_["vol"] * 100 <= PLNA_PROCENT
 
     maly = je_maly(p)
+    vysavac = je_vysavac(p)
 
     def ok(s_):
+        if bool(ZONA_VYSAVACE.match(s_["code"])) != vysavac:   # díly na vysavače jen do B-2V, ostatní nikdy
+            return False
         if s_["kind"] != "bedna":
             return False
         if s_["size"] == "suplik" and not maly:
@@ -534,6 +543,7 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
 
     cand = sorted(stats.values(), key=lambda s_: (s_["zaplneni"] if s_["zaplneni"] is not None else 50))
     if je_velky(p):
+        cand = [s_ for s_ in cand if bool(ZONA_VYSAVACE.match(s_["code"])) == je_vysavac(p)]
         for s_ in cand:
             if s_["kind"] == "police" and p.get("category") and p["category"] in s_["cats"]:
                 push(s_["code"], "velké zboží → police se stejnou kategorií")
@@ -549,7 +559,13 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
         for s_ in cand:
             if p["pair_code"] in s_["pairs"] and ok(s_):
                 push(s_["code"], "leží tu jiná varianta stejné karty")
-    if maly:
+    if vysavac:
+        for s_ in cand:
+            if len(out) >= n:
+                break
+            if ok(s_):
+                push(s_["code"], "díl na vysavač → sestava B-2V")
+    if maly and not vysavac:
         supliky = [s_ for s_ in cand if s_["size"] == "suplik" and ok(s_)]
         # nejdřív šuplík se stejnou kategorií, pak nejprázdnější šuplík
         for s_ in sorted(supliky, key=lambda s_: (p.get("category") not in s_["cats"], s_["zaplneni"] or 0))[:2]:
@@ -576,7 +592,7 @@ def free_boxes(limit=8, stats=None):
     stats = stats if stats is not None else box_stats()
     out = [{"code": s_["code"], "zaplneni": s_["zaplneni"]} for s_ in stats.values()
            if s_["kind"] == "bedna" and s_["zaplneni"] is not None and s_["zaplneni"] < PLNA_PROCENT
-           and s_["code"].upper().startswith("B-") and s_["size"] != "suplik"]
+           and s_["code"].upper().startswith("B-") and s_["size"] != "suplik" and not ZONA_VYSAVACE.match(s_["code"])]
     out.sort(key=lambda x: x["zaplneni"])
     return out[:limit]
 
@@ -622,7 +638,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.3"
+    server_version = "SkladDANAPO/0.4.4"
 
     def log_message(self, fmt, *args):
         pass

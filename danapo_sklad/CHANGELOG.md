@@ -1,3 +1,7 @@
+## 0.4.4
+- Pozice s písmenem u patra (B-2V-2-A(5)) jsou platné.
+- Sestava B-2V = díly na vysavače: zboží s „vysavač“ v kategorii/názvu se navrhuje jen tam, ostatní zboží nikdy.
+
 ## 0.4.3
 - Malé zboží: návrh až 2 šuplíků (nejdřív se stejnou kategorií, pak nejprázdnější), bez ohledu na to, co v šuplíku leží.
 - Nastavení: přehled, kolik beden, polic a šuplíků aplikace zná.
