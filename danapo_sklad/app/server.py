@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS pending(
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 )
+if "loc_un" not in [r[1] for r in CON.execute("PRAGMA table_info(products)")]:
+    CON.execute("ALTER TABLE products ADD COLUMN loc_un TEXT")
 CON.commit()
 
 
@@ -215,6 +217,7 @@ def import_csv(raw: bytes):
     c_p1, c_p2 = col("stock:" + SKLAD_P1), col("stock:Pozice 2")
     c_l1 = col("stockLocation:" + SKLAD_P1, "stockLocation")
     c_l2 = col("stockLocation:Pozice 2")
+    c_lu = col("stockLocation:" + SKLAD_NEZARAZENE)
     n = 0
     ts = now()
     last_name = {}
@@ -239,11 +242,14 @@ def import_csv(raw: bytes):
                 st_p1=_num(r.get(c_p1)) if c_p1 else None, st_p2=_num(r.get(c_p2)) if c_p2 else None,
                 loc_p1=(r.get(c_l1) or "").strip() if c_l1 else None,
                 loc_p2=(r.get(c_l2) or "").strip() if c_l2 else None,
+                loc_un=(r.get(c_lu) or "").strip() if c_lu else None,
             )
             old = q1("SELECT * FROM products WHERE code=?", (code,))
             if old:
                 # prázdné hodnoty nic nemažou
                 sets = {k: v for k, v in vals.items() if v not in (None, "")}
+                if c_lu:  # pozice v bednách nezařazených se ze Shoptetu přebírá vždy (i prázdná)
+                    sets["loc_un"] = vals["loc_un"] or ""
                 if sets:
                     CON.execute(
                         "UPDATE products SET " + ",".join(f"{k}=?" for k in sets) + ",updated=? WHERE code=?",
@@ -251,8 +257,8 @@ def import_csv(raw: bytes):
                     )
             else:
                 CON.execute(
-                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,updated)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,updated)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (code, *vals.values(), ts),
                 )
             n += 1
@@ -265,7 +271,45 @@ def import_csv(raw: bytes):
             kind = "bedna" if "(" in loc else "police"
             ex("INSERT INTO boxes(code,kind,size,created,created_by) VALUES(?,?,?,?,?)",
                (loc, kind, "", ts, "import Shoptet"))
-    return {"radku": n, "cas": ts, "sloupce_pozice": bool(c_l1)}
+    beden = sync_unsorted() if c_lu else 0
+    return {"radku": n, "cas": ts, "sloupce_pozice": bool(c_l1), "bedny_nezarazene": beden}
+
+
+def unsorted_code(loc):
+    """Pozice ze Shoptetu (sklad Bedny nezařazené) → kód bedny v aplikaci: „15“ / „Bedna 15“ → N-15."""
+    v = re.sub(r"(?i)^\s*(bedna|bed\.?|b\.?)\s*", "", loc or "").strip()
+    if not v:
+        return "N-BEZ"
+    return v if v.upper().startswith("N-") else "N-" + v
+
+
+def sync_unsorted():
+    """Obsah beden nezařazených = stav ze Shoptetu (sklad Bedny nezařazené + jeho pozice)
+    mínus přesuny zařazené v aplikaci, které ještě nejsou zapsané do Shoptetu."""
+    ts = now()
+    want = {}
+    for p in q("SELECT code, st_unsorted, loc_un FROM products WHERE st_unsorted>0"):
+        want[(unsorted_code(p["loc_un"]), p["code"])] = p["st_unsorted"]
+    for r in q("SELECT h.src AS box, pe.product, SUM(pe.qty) AS n FROM pending pe JOIN history h ON h.id=pe.history_id "
+               "WHERE pe.done=0 AND pe.from_stock=? GROUP BY h.src, pe.product", (SKLAD_NEZARAZENE,)):
+        k = (r["box"], r["product"])
+        if k in want:
+            want[k] -= r["n"]
+    boxes = {b for b, _ in want}
+    with LOCK:
+        for b in boxes:
+            if not CON.execute("SELECT 1 FROM boxes WHERE code=?", (b,)).fetchone():
+                CON.execute("INSERT INTO boxes(code,kind,size,note,created,created_by) VALUES(?,?,?,?,?,?)",
+                            (b, "nezarazena", "", "obsah ze Shoptetu" if b != "N-BEZ" else "zboží bez čísla bedny",
+                             ts, "Shoptet"))
+        shop_boxes = [r[0] for r in CON.execute("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by='Shoptet'")]
+        for b in shop_boxes:
+            CON.execute("DELETE FROM box_items WHERE box=?", (b,))
+        for (b, prod), n in want.items():
+            if n > 0:
+                CON.execute("INSERT INTO box_items(box,product,qty) VALUES(?,?,?)", (b, prod, n))
+        CON.commit()
+    return len(boxes)
 
 
 def import_url():
@@ -390,7 +434,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.1.2"
+    server_version = "SkladDANAPO/0.3.0"
 
     def log_message(self, fmt, *args):
         pass

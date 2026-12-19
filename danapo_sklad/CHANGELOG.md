@@ -1,3 +1,7 @@
+## 0.3.0
+- Bedny nezařazených se zakládají a plní samy ze Shoptetu (sklad „Bedny nezařazené“ + jeho pozice, např. 15 → bedna N-15).
+- Zařazené, ale do Shoptetu ještě nezapsané kusy se v bedně znovu neobjeví.
+
 ## 0.2.0
 - Zobrazení pro PC: boční menu, přehled na úvodní stránce, příjem ve dvou sloupcích, zařazení bedny jako tabulka s ukládáním bez skenování a tiskem seznamu.
 - Hledání zboží podle názvu, kódu nebo EAN při příjmu (pro zboží bez štítku).
