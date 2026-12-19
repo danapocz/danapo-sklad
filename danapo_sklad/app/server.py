@@ -316,8 +316,18 @@ ZONA_VYSAVACE = re.compile(r"^B-2V-", re.I)   # 2. patro vpravo od schodů: díl
 
 
 def je_vysavac(p):
-    t = ((p.get("category") or "") + " " + (p.get("name") or "")).lower()
-    return "vysava" in t or "vysáva" in t
+    """Díl / příslušenství k vysavači (patří do sestavy B-2V). Celé vysavače ne.
+    Kategorie: Bazarové zboží › … › Vysavače › Příslušenství / díly, nebo „vysavač“ v názvu (hubice do vysavače…)."""
+    cat = (p.get("category") or "").lower()
+    name = (p.get("name") or "").lower().strip()
+    if "podlahové vysava" in cat:
+        return False
+    if "vysava" in cat and ("příslušenství" in cat or "díly" in cat):
+        return True
+    if "vysav" in name:
+        # celý vysavač má název začínající „Vysavač …“ / „Robotický vysavač …“
+        return not re.match(r"^(robotick\w*\s+|tyčov\w*\s+|ruční\s+|aku\w*\s+)?vysava", name)
+    return False
 
 
 def platna_pozice(code):
@@ -638,7 +648,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.4"
+    server_version = "SkladDANAPO/0.4.5"
 
     def log_message(self, fmt, *args):
         pass

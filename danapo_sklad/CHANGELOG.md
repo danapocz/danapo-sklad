@@ -1,3 +1,6 @@
+## 0.4.5
+- Přesnější poznání dílů na vysavače (kategorie Vysavače › Příslušenství / díly, nebo „vysavač“ v názvu dílu); celé vysavače do B-2V nepatří.
+
 ## 0.4.4
 - Pozice s písmenem u patra (B-2V-2-A(5)) jsou platné.
 - Sestava B-2V = díly na vysavače: zboží s „vysavač“ v kategorii/názvu se navrhuje jen tam, ostatní zboží nikdy.
