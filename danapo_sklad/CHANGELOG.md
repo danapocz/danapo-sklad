@@ -1,3 +1,6 @@
+## 0.3.1
+- Náhled fotky u zboží (bedna, zařazení, hledání, detail); kliknutím se otevře velká fotka. Varianta má svoji fotku, jinak titulní fotku karty.
+
 ## 0.3.0
 - Bedny nezařazených se zakládají a plní samy ze Shoptetu (sklad „Bedny nezařazené“ + jeho pozice, např. 15 → bedna N-15).
 - Zařazené, ale do Shoptetu ještě nezapsané kusy se v bedně znovu neobjeví.

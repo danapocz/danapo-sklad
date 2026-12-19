@@ -93,8 +93,10 @@ CREATE TABLE IF NOT EXISTS pending(
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 """
 )
-if "loc_un" not in [r[1] for r in CON.execute("PRAGMA table_info(products)")]:
-    CON.execute("ALTER TABLE products ADD COLUMN loc_un TEXT")
+_pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
+for _c in ("loc_un", "img"):
+    if _c not in _pcols:
+        CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
 
 
@@ -218,9 +220,11 @@ def import_csv(raw: bytes):
     c_l1 = col("stockLocation:" + SKLAD_P1, "stockLocation")
     c_l2 = col("stockLocation:Pozice 2")
     c_lu = col("stockLocation:" + SKLAD_NEZARAZENE)
+    c_img = col("variantImage", "defaultImage", "image")
     n = 0
     ts = now()
     last_name = {}
+    last_img = {}
     with LOCK:
         for r in rd:
             code = (r.get("code") or "").strip()
@@ -233,6 +237,12 @@ def import_csv(raw: bytes):
                 last_name[pair or code] = name
             else:
                 name = last_name.get(pair, "")
+            # fotka: varianta má svoji, jinak se vezme titulní fotka hlavní karty
+            img = image_url((r.get(c_img) or "").strip()) if c_img else ""
+            if img:
+                last_img.setdefault(pair or code, img)
+            else:
+                img = last_img.get(pair, "")
             vals = dict(
                 name=name, pair_code=pair,
                 ean=(r.get(c_ean) or "").strip() if c_ean else None,
@@ -243,6 +253,7 @@ def import_csv(raw: bytes):
                 loc_p1=(r.get(c_l1) or "").strip() if c_l1 else None,
                 loc_p2=(r.get(c_l2) or "").strip() if c_l2 else None,
                 loc_un=(r.get(c_lu) or "").strip() if c_lu else None,
+                img=img or None,
             )
             old = q1("SELECT * FROM products WHERE code=?", (code,))
             if old:
@@ -257,8 +268,8 @@ def import_csv(raw: bytes):
                     )
             else:
                 CON.execute(
-                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,updated)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,img,updated)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (code, *vals.values(), ts),
                 )
             n += 1
@@ -273,6 +284,18 @@ def import_csv(raw: bytes):
                (loc, kind, "", ts, "import Shoptet"))
     beden = sync_unsorted() if c_lu else 0
     return {"radku": n, "cas": ts, "sloupce_pozice": bool(c_l1), "bedny_nezarazene": beden}
+
+
+def image_url(v):
+    """Fotka z exportu Shoptetu – buď celá adresa, nebo jen název souboru."""
+    if not v:
+        return ""
+    v = v.split(",")[0].strip()
+    if v.startswith("//"):
+        return "https:" + v
+    if v.startswith("http"):
+        return v
+    return "https://cdn.myshoptet.com/usr/www.danapo.cz/user/shop/big/" + v.lstrip("/")
 
 
 def unsorted_code(loc):
@@ -342,7 +365,7 @@ def box_info(code):
     if not b:
         return None
     items = q(
-        "SELECT bi.product, bi.qty, p.name, p.w, p.h, p.d, p.weight, p.fragile, p.loc_p1, p.st_unsorted "
+        "SELECT bi.product, bi.qty, p.name, p.img, p.w, p.h, p.d, p.weight, p.fragile, p.loc_p1, p.st_unsorted "
         "FROM box_items bi LEFT JOIN products p ON p.code=bi.product WHERE bi.box=? AND bi.qty>0",
         (code,),
     )
@@ -434,7 +457,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.3.0"
+    server_version = "SkladDANAPO/0.3.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -520,7 +543,7 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/search":
                 t = "%" + qs.get("q", "").strip() + "%"
                 return self.send(q(
-                    "SELECT code,name,st_unsorted,st_p1,loc_p1 FROM products "
+                    "SELECT code,name,img,st_unsorted,st_p1,loc_p1 FROM products "
                     "WHERE code LIKE ? OR name LIKE ? OR ean LIKE ? ORDER BY st_unsorted DESC LIMIT 30", (t, t, t)))
             if path == "/api/history":
                 return self.send(q("SELECT * FROM history ORDER BY id DESC LIMIT 200"))
