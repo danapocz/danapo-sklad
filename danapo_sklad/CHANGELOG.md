@@ -1,3 +1,7 @@
+## 0.6.3
+- Oprava: bedny založené první verzí („import Shoptet“) neměly velikost → zaplnění null, šuplíky brané jako police.
+- Ladicí přehled /api/debug.
+
 ## 0.6.2
 - Mapa: zaplnění v % u každé bedny, šuplíku i police (odhad); regál na plánku ukazuje průměrné zaplnění.
 - Oprava: starší bedny ze Shoptetu bez velikosti (nešlo spočítat zaplnění), šuplíky dříve brané jako police.

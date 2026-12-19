@@ -400,12 +400,14 @@ def sync_contents():
     manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
     with LOCK:
         # druh a velikost míst ze Shoptetu podle kódu (oprava starších záznamů bez velikosti)
-        for (c, k, sz) in CON.execute("SELECT code, kind, size FROM boxes WHERE created_by='Shoptet' AND kind<>'nezarazena'").fetchall():
+        for (c, k, sz) in CON.execute("SELECT code, kind, size FROM boxes WHERE kind<>'nezarazena'").fetchall():
+            if not platna_pozice(c):
+                continue
             nk, ns = box_kind_for(c)
-            if (k, sz) != (nk, ns):
+            if (k, sz) != (nk, ns) and (sz in ("", None, "police", "mala", "suplik")):
                 CON.execute("UPDATE boxes SET kind=?, size=? WHERE code=?", (nk, ns, c))
         # dříve založené „police“ z neplatných pozic (0, kód produktu…) pryč
-        for (c,) in CON.execute("SELECT code FROM boxes WHERE created_by='Shoptet' AND kind<>'nezarazena'").fetchall():
+        for (c,) in CON.execute("SELECT code FROM boxes WHERE created_by IN ('Shoptet','import Shoptet') AND kind<>'nezarazena'").fetchall():
             if not platna_pozice(c):
                 CON.execute("DELETE FROM boxes WHERE code=?", (c,))
         for (b, _), n in want.items():
@@ -679,7 +681,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.6.2"
+    server_version = "SkladDANAPO/0.6.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -810,6 +812,14 @@ class H(BaseHTTPRequestHandler):
                         del a["zapl"]
                     return self.send(out)
                 return self.send(sorted(out.values(), key=lambda r: natkey(r["code"])))
+            if path == "/api/debug":
+                return self.send({
+                    "boxes_by_kind": q("SELECT kind, size, created_by, COUNT(*) n FROM boxes GROUP BY kind, size, created_by"),
+                    "boxes_sample": q("SELECT code, kind, size, created_by FROM boxes WHERE kind<>'nezarazena' ORDER BY RANDOM() LIMIT 15"),
+                    "loc_p1_sample": [r["l"] for r in q("SELECT DISTINCT loc_p1 l FROM products WHERE loc_p1<>'' ORDER BY RANDOM() LIMIT 20")],
+                    "pending": q("SELECT kind, done, COUNT(*) n FROM pending GROUP BY kind, done"),
+                    "verze": H.server_version,
+                })
             if path == "/api/prehled_mist":
                 st = box_stats()
                 return self.send({
