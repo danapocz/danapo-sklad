@@ -99,6 +99,10 @@ if "ha_user" not in [r[1] for r in CON.execute("PRAGMA table_info(history)")]:
 if not CON.execute("SELECT 1 FROM users").fetchone():
     for _u in ("David", "Domča"):
         CON.execute("INSERT INTO users(name,created) VALUES(?,datetime('now'))", (_u,))
+if not CON.execute("SELECT 1 FROM meta WHERE k='user_bob'").fetchone():
+    CON.execute("INSERT OR IGNORE INTO users(name,created) VALUES('Bob',datetime('now'))")
+    CON.execute("INSERT INTO meta VALUES('user_bob','1')")
+CON.commit()
 CTX = threading.local()   # účet HA aktuálního požadavku (pro historii)
 if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
@@ -668,7 +672,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.6.0"
+    server_version = "SkladDANAPO/0.6.1"
 
     def log_message(self, fmt, *args):
         pass

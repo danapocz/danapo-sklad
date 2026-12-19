@@ -1,3 +1,6 @@
+## 0.6.1
+- Přidán uživatel Bob.
+
 ## 0.6.0
 - Výběr uživatele při otevření Skladu (bez hesla), zapamatuje se na zařízení, po 2 h nečinnosti se zeptá znovu; „změnit“ v záhlaví.
 - Historie ukládá jméno uživatele skladu i účet HA.
