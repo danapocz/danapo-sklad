@@ -483,8 +483,12 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
     stats = stats if stats is not None else box_stats()
     out, seen = [], set()
 
+    jen_b = (exclude_box or "").startswith("N-")   # ze zařazení beden nezařazených se ukládá jen do skladu B
+
     def push(code, proc, force=False):
         if not code or code in seen or code == exclude_box:
+            return
+        if jen_b and code != "Velké" and not code.upper().startswith("B-"):
             return
         s_ = stats.get(code)
         z = s_["zaplneni"] if s_ else None
@@ -558,7 +562,8 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
 def free_boxes(limit=8, stats=None):
     stats = stats if stats is not None else box_stats()
     out = [{"code": s_["code"], "zaplneni": s_["zaplneni"]} for s_ in stats.values()
-           if s_["kind"] == "bedna" and s_["zaplneni"] is not None and s_["zaplneni"] < PLNA_PROCENT]
+           if s_["kind"] == "bedna" and s_["zaplneni"] is not None and s_["zaplneni"] < PLNA_PROCENT
+           and s_["code"].upper().startswith("B-") and s_["size"] != "suplik"]
     out.sort(key=lambda x: x["zaplneni"])
     return out[:limit]
 
@@ -604,7 +609,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.0"
+    server_version = "SkladDANAPO/0.4.1"
 
     def log_message(self, fmt, *args):
         pass

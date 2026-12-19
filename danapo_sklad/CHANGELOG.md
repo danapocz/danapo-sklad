@@ -1,3 +1,6 @@
+## 0.4.1
+- Při zařazování beden nezařazených se navrhují jen místa ve skladu B.
+
 ## 0.4.0
 - Obsah všech beden a polic se načítá ze Shoptetu (Pozice 1/2 + pozice), plus nezapsané přesuny z aplikace.
 - Chytřejší návrhy místa (až 3): kde leží stejný kód, jiná varianta karty, šuplík pro malé zboží, bedna se stejnou kategorií/výrobcem a volným místem; velké zboží → police / Velké.
