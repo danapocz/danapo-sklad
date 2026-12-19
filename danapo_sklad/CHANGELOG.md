@@ -1,3 +1,6 @@
+## 0.9.1
+- Horní pole: když napsaný text není kód ani bedna, otevře se hledání (jeden výsledek → rovnou karta).
+
 ## 0.9.0
 - Jednotná karta produktu (prohlížení, úprava, nový produkt): fotky, stav, identifikace (výrobce, kód značky, MPN, EAN), cena + DPH, kategorie, varianty, logistika, sklad + naskladnění, popis, čekající zápisy.
 - Nový produkt: kód z řady aplikace od 100001 (varianty /1, /2…), fotky z mobilu/PC, naskladnění rovnou do bedny, „Dohledat za mě“ přes pomocníka v Claude Code (žlutě návrhy, upozornění na existující kartu).

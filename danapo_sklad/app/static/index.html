@@ -121,7 +121,7 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 </nav>
 <main>
   <form class="scan" onsubmit="onScan(event)">
-    <input id="scan" autocomplete="off" autocapitalize="off" placeholder="Naskenuj cokoli…" inputmode="text">
+    <input id="scan" autocomplete="off" autocapitalize="off" placeholder="Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter" inputmode="text">
   </form>
   <div id="msg"></div><div id="dlg" onclick="if(event.target===this)this.style.display='none'"><div class="box" id="dlgbox"></div></div><div id="lb" onclick="this.style.display='none'"><img id="lbimg" alt=""><div id="lbtxt"></div></div>
   <div id="view"></div>
@@ -207,7 +207,7 @@ async function kdo(next){
 function setUser(u){ localStorage.setItem('skladUser',u); touch(); const n=window._afterUser; window._afterUser=null; n?go(n.view,n.arg):go('home'); }
 function logout(){ localStorage.removeItem('skladUser'); kdo(); }
 function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch(); if(view!=='karta') window._editKarta=null; const _prev=(S.view!==view)?{view:S.view,arg:S.arg}:S.prev;
-  $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj cokoli…'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
+  $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
 
 const VIEWS={
 async home(){
@@ -751,7 +751,10 @@ async function scanAnything(v){
   if(r.typ==='bedna') return go('bedna',r.code);
   if(r.typ==='zbozi') return go('karta',r.code);
   if(r.typ==='nova_bedna'){ if(confirm(`Místo ${r.code} zatím neznám. Založit ho jako bednu/polici?`)){ await api('api/box/new',{kind:r.code.includes('(')?'bedna':'police',code:r.code}); return go('bedna',r.code);} return; }
-  msg(`Kód „${esc(v)}“ neznám.`,'bad');
+  // není to kód ani bedna → hledání podle textu (název, typ, EAN…)
+  const res=await api('api/search?q='+encodeURIComponent(v));
+  if(res.length===1) return go('karta',res[0].code);
+  return go('hledat',{q:v});
 }
 async function upload(){
   const f=$('#f').files[0]; if(!f) return msg('Vyber soubor.','bad');
