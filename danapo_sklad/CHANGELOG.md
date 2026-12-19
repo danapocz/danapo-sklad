@@ -1,3 +1,10 @@
+## 0.9.0
+- Jednotná karta produktu (prohlížení, úprava, nový produkt): fotky, stav, identifikace (výrobce, kód značky, MPN, EAN), cena + DPH, kategorie, varianty, logistika, sklad + naskladnění, popis, čekající zápisy.
+- Nový produkt: kód z řady aplikace od 100001 (varianty /1, /2…), fotky z mobilu/PC, naskladnění rovnou do bedny, „Dohledat za mě“ přes pomocníka v Claude Code (žlutě návrhy, upozornění na existující kartu).
+- Úpravy existujících karet se ukládají a čekají na zápis do Shoptetu.
+- Import: cena, DPH, kód značky, MPN, viditelnost, kategorie, všechny fotky.
+- Složka pomocnik/ – skript pro Claude Code.
+
 ## 0.8.0
 - Nová karta 🔎 Zboží: hledání podle názvu, kódu, EAN, varianty, výrobce (víc slov, bez diakritiky), karta zboží se všemi variantami, stavem, pozicemi, odkazem do adminu.
 - Naskladnění existujícího zboží (počet + místo s návrhy) → hned v aplikaci, do Shoptetu přes „K zápisu“ (správný sklad a pozice, u beden „Bedna 15“).

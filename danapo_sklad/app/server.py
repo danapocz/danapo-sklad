@@ -124,7 +124,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("loc_un", "img", "variant", "brand", "category"):
+for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -253,6 +253,11 @@ def import_csv(raw: bytes):
     c_def, c_img1 = col("defaultImage"), col("image")
     c_vars = [c for c in cols if c.startswith("variant:")]
     c_brand, c_cat = col("manufacturer"), col("defaultCategory", "categoryText")
+    c_price, c_vat, c_ext, c_mpn = col("price"), col("percentVat"), col("externalCode"), col("partNumber")
+    c_vis, c_vvis, c_guid = col("productVisibility"), col("variantVisibility"), col("guid")
+    c_cond, c_short = col("itemConditionGrade"), col("shortDescription")
+    c_imgs = [c for c in cols if re.match(r"^image\d*$", c)]
+    c_cats = sorted([c for c in cols if re.match(r"^categoryText\d*$", c)], key=lambda c: int(c[12:] or 1))
     n = 0
     ts = now()
     last_name = {}
@@ -288,6 +293,16 @@ def import_csv(raw: bytes):
                 variant=var or None,
                 brand=(r.get(c_brand) or "").strip() if c_brand else None,
                 category=(r.get(c_cat) or "").strip() if c_cat else None,
+                price=_num(r.get(c_price)) if c_price else None,
+                vat=_num(r.get(c_vat)) if c_vat else None,
+                ext_code=(r.get(c_ext) or "").strip() if c_ext else None,
+                mpn=(r.get(c_mpn) or "").strip() if c_mpn else None,
+                visible=((r.get(c_vvis) or r.get(c_vis) or "").strip() if (c_vis or c_vvis) else None),
+                guid=(r.get(c_guid) or "").strip() if c_guid else None,
+                condition=(r.get(c_cond) or "").strip() if c_cond else None,
+                short_desc=(r.get(c_short) or "").strip() if c_short else None,
+                images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
+                categories=json.dumps([x.strip() for x in (r.get(c) for c in c_cats) if x and x.strip()], ensure_ascii=False) if c_cats else None,
             )
             old = q1("SELECT * FROM products WHERE code=?", (code,))
             if old:
@@ -302,8 +317,7 @@ def import_csv(raw: bytes):
                     )
             else:
                 CON.execute(
-                    "INSERT INTO products(code,name,pair_code,ean,w,h,d,weight,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un,img,variant,brand,category,updated)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO products(code," + ",".join(vals) + ",updated) VALUES(?" + ",?" * len(vals) + ",?)",
                     (code, *vals.values(), ts),
                 )
             n += 1
@@ -700,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.8.0"
+    server_version = "SkladDANAPO/0.9.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -840,6 +854,33 @@ class H(BaseHTTPRequestHandler):
                         del a["zapl"]
                     return self.send(out)
                 return self.send(sorted(out.values(), key=lambda r: natkey(r["code"])))
+            if path == "/api/karta":
+                k = karta(qs.get("code", ""))
+                return self.send(k) if k else self.err("Zboží nenalezeno", 404)
+            if path == "/api/kategorie":
+                cats = set()
+                for (c,) in CON.execute("SELECT DISTINCT categories FROM products WHERE categories LIKE '[%'"):
+                    try:
+                        cats.update(json.loads(c))
+                    except Exception:
+                        pass
+                return self.send({"kategorie": sorted(cats), "stavy": STAVY_ZBOZI,
+                                  "vyrobci": [r["brand"] for r in q("SELECT DISTINCT brand FROM products WHERE brand<>'' ORDER BY brand")]})
+            if path.startswith("/api/foto/"):
+                parts = path.split("/")
+                fn = os.path.join(SHARE, "fotky", re.sub(r"[^\w.-]", "", parts[3]), re.sub(r"[^\w.-]", "", parts[4]))
+                if not os.path.isfile(fn):
+                    return self.err("Fotka nenalezena", 404)
+                with open(fn, "rb") as f:
+                    ct = "image/png" if fn.lower().endswith(".png") else "image/jpeg"
+                    return self.send(None, ctype=ct, raw=f.read())
+            if path == "/api/dohledat":
+                rid = re.sub(r"[^\w-]", "", qs.get("id", ""))
+                fn = os.path.join(SHARE, "vysledky", rid + ".json")
+                if os.path.isfile(fn):
+                    with open(fn, encoding="utf-8") as f:
+                        return self.send({"hotovo": True, "vysledek": json.load(f)})
+                return self.send({"hotovo": False, "ceka": os.path.isfile(os.path.join(SHARE, "pozadavky", rid + ".json"))})
             if path == "/api/vychystani":
                 return self.send({"objednavky": vychystani_data(),
                                   "posledni": (q1("SELECT v FROM meta WHERE k='orders_last'") or {}).get("v"),
@@ -899,7 +940,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(import_csv(self.body()))
             if path == "/api/import_url":
                 return self.send(import_url())
-            d = self.jbody()
+            d = {} if path == "/api/foto" else self.jbody()
 
             if path == "/api/users":
                 name = (d.get("name") or "").strip()
@@ -1016,6 +1057,117 @@ class H(BaseHTTPRequestHandler):
 
             if path == "/api/objednavky/nacist":
                 return self.send({"nacteno": sync_orders(full=True)})
+
+            if path == "/api/foto":
+                code = re.sub(r"[^\w-]", "", urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("code", [""])[0])
+                if not code:
+                    return self.err("Chybí kód")
+                raw = self.body()
+                if len(raw) > 15_000_000:
+                    return self.err("Fotka je moc velká (max 15 MB)")
+                d_ = os.path.join(SHARE, "fotky", code.split("/")[0])
+                os.makedirs(d_, exist_ok=True)
+                n = len(os.listdir(d_)) + 1
+                ext = ".png" if raw[:4] == b"\x89PNG" else ".jpg"
+                fn = f"{code}_{n:02d}{ext}"
+                with open(os.path.join(d_, fn), "wb") as f:
+                    f.write(raw)
+                return self.send({"ok": True, "soubor": fn})
+            if path == "/api/foto/smazat":
+                fn = os.path.join(SHARE, "fotky", re.sub(r"[^\w-]", "", d["code"]), re.sub(r"[^\w.-]", "", d["soubor"]))
+                if os.path.isfile(fn):
+                    os.remove(fn)
+                return self.send({"ok": True})
+
+            if path == "/api/dohledat":
+                rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + re.sub(r"[^\w]", "", user)[:10]
+                req = {"id": rid, "typ": "dohledat", "zadani": d.get("zadani", ""), "kod": d.get("kod", ""),
+                       "kdo": user, "cas": now()}
+                with open(os.path.join(SHARE, "pozadavky", rid + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(req, f, ensure_ascii=False, indent=1)
+                log(user, "dohledat", d.get("kod", ""), 0, "", "", d.get("zadani", ""))
+                return self.send({"id": rid})
+
+            if path == "/api/karta/uprava":
+                code = d["code"]
+                p = product_row(code)
+                if not p:
+                    return self.err("Zboží nenalezeno")
+                povolene = {"name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
+                            "brand": "brand", "condition": "condition", "short_desc": "short_desc", "variant": "variant",
+                            "w": "w", "h": "h", "d": "d", "weight": "weight"}
+                zmeny = {}
+                for k, v in (d.get("pole") or {}).items():
+                    if k not in povolene:
+                        continue
+                    if k in ("price", "vat", "w", "h", "d", "weight"):
+                        v = None if v in ("", None) else float(str(v).replace(",", ".").replace(" ", ""))
+                    if v != p.get(k):
+                        zmeny[k] = v
+                if not zmeny:
+                    return self.err("Nic se nezměnilo")
+                ex("UPDATE products SET " + ",".join(f"{k}=?" for k in zmeny) + " WHERE code=?", (*zmeny.values(), code))
+                hid = log(user, "uprava", code, 0, "", "", json.dumps(zmeny, ensure_ascii=False))
+                old = q1("SELECT id, data FROM pending WHERE done=0 AND kind='uprava' AND product=?", (code,))
+                if old:
+                    data = json.loads(old["data"] or "{}")
+                    data.update(zmeny)
+                    ex("UPDATE pending SET data=?, ts=?, user=? WHERE id=?", (json.dumps(data, ensure_ascii=False), now(), user, old["id"]))
+                else:
+                    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,data) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (now(), user, code, 0, "", "", "", hid, "uprava", json.dumps(zmeny, ensure_ascii=False)))
+                return self.send(karta(code))
+
+            if path == "/api/novy":
+                f_ = d.get("karta") or {}
+                if not (f_.get("name") or "").strip():
+                    return self.err("Vyplň název produktu")
+                base = dalsi_kod()
+                varianty = [v for v in (f_.get("varianty") or []) if (v.get("variant") or "").strip()]
+                ts = now()
+                kody = []
+                rows = varianty or [{"variant": ""}]
+                for i, v in enumerate(rows, 1):
+                    code = f"{base}/{i}" if varianty else base
+                    kody.append(code)
+                    def g(k, dflt=None):
+                        x = v.get(k)
+                        return f_.get(k, dflt) if x in (None, "") else x
+                    def num(x):
+                        return None if x in (None, "") else float(str(x).replace(",", ".").replace(" ", ""))
+                    ex("INSERT INTO products(code,name,pair_code,variant,ean,mpn,ext_code,brand,category,categories,price,vat,condition,"
+                       "short_desc,w,h,d,weight,novy,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
+                       (code, f_["name"].strip(), base if varianty else "", v.get("variant", ""), g("ean", ""), g("mpn", ""),
+                        f_.get("ext_code", ""), f_.get("brand", ""), (f_.get("categories") or [""])[0],
+                        json.dumps(f_.get("categories") or [], ensure_ascii=False), num(g("price")), num(f_.get("vat")),
+                        f_.get("condition", ""), f_.get("short_desc", ""), num(f_.get("w")), num(f_.get("h")), num(f_.get("d")),
+                        num(g("weight")), ts))
+                f_["kody"] = kody
+                f_["kod"] = base
+                hid = log(user, "nova_karta", base, 0, "", "", f_["name"])
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,data) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (ts, user, base if not varianty else kody[0], 0, "", "", "", hid, "nova_karta", json.dumps(f_, ensure_ascii=False)))
+                # přesun fotek nahraných pod dočasným kódem
+                tmp = os.path.join(SHARE, "fotky", re.sub(r"[^\w-]", "", f_.get("tmp_id", "")))
+                if f_.get("tmp_id") and os.path.isdir(tmp):
+                    os.rename(tmp, os.path.join(SHARE, "fotky", base))
+                # naskladnění
+                for code, v in zip(kody, rows):
+                    ks = float(v.get("ks") or (f_.get("ks") if not varianty else 0) or 0)
+                    if ks > 0 and (f_.get("misto") or "").strip():
+                        dst = norm_code(f_["misto"])
+                        dst = unsorted_code(dst) if is_unsorted_target(dst) else dst.upper()
+                        with LOCK:
+                            ensure_box(dst, user)
+                            CON.commit()
+                        b = q1("SELECT kind FROM boxes WHERE code=?", (dst,))
+                        to_stock = SKLAD_NEZARAZENE if b and b["kind"] == "nezarazena" else SKLAD_P1
+                        add_qty(dst, code, ks)
+                        h2 = log(user, "naskladneni", code, ks, "", dst, "nová karta")
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                           " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (ts, user, code, ks, "", to_stock,
+                                                              unsorted_label(dst) if dst.startswith("N-") else dst, h2, "naskladneni", "", dst))
+                return self.send({"ok": True, "kod": base, "kody": kody})
 
             if path == "/api/naskladnit":
                 code, qty = d["code"].strip(), float(d.get("qty") or 0)
@@ -1306,6 +1458,57 @@ def vychystani_data():
                  admin=f"https://www.danapo.cz/admin/objednavky-detail/?id={o['order_id']}")
         out.append(o)
     return out
+
+
+# ---------------------------------------------------------------- karta produktu, nové produkty, pomocník
+SHARE = "/share/danapo_sklad" if os.path.isdir("/share") else os.path.join(DATA_DIR, "share")
+for _d in ("pozadavky", "vysledky", "fotky", "hotovo"):
+    os.makedirs(os.path.join(SHARE, _d), exist_ok=True)
+PRVNI_KOD = 100001
+STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
+
+
+def dalsi_kod():
+    """Další volné číslo z řady aplikace (od 100001)."""
+    with LOCK:
+        mx = PRVNI_KOD - 1
+        for (c,) in CON.execute("SELECT code FROM products"):
+            base = (c or "").split("/")[0]
+            if base.isdigit() and len(base) == 6:
+                mx = max(mx, int(base))
+        last = int((q1("SELECT v FROM meta WHERE k='posledni_kod'") or {}).get("v") or 0)
+        n = max(mx, last) + 1
+        CON.execute("INSERT OR REPLACE INTO meta VALUES('posledni_kod',?)", (str(n),))
+        CON.commit()
+    return str(n)
+
+
+def karta(code):
+    p = product_row(code)
+    if not p:
+        return None
+    pc = p.get("pair_code") or ""
+    if pc:
+        var = q("SELECT * FROM products WHERE pair_code=? ORDER BY length(code), code", (pc,))
+    else:
+        var = [p]
+    for v in var:
+        v["kde"] = q("SELECT box, qty FROM box_items WHERE product=? AND qty>0", (v["code"],))
+        for k in ("images", "categories"):
+            try:
+                v[k] = json.loads(v.get(k) or "[]")
+            except Exception:
+                v[k] = []
+    hlavni = dict(next((v for v in var if v["code"] == code), var[0]))
+    hlavni["navrhy"] = suggest(code)
+    base = code.split("/")[0]
+    hlavni["admin"] = ("https://www.danapo.cz/admin/produkty-detail/?id=" + base) if base.isdigit() and len(base) < 6 else ""
+    hlavni["varianty"] = var
+    hlavni["ceka"] = q("SELECT id, kind, data, ts, user FROM pending WHERE done=0 AND product IN (%s)" %
+                       ",".join("?" * len(var)), tuple(v["code"] for v in var))
+    fd = os.path.join(SHARE, "fotky", base)
+    hlavni["fotky_nove"] = sorted(os.listdir(fd)) if os.path.isdir(fd) else []
+    return hlavni
 
 
 def background():
