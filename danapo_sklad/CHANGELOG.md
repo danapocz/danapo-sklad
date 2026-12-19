@@ -1,3 +1,7 @@
+## 0.7.2
+- Vzaté položky a nachystané objednávky zešednou a zůstávají vidět, dokud se v Shoptetu nezmění stav.
+- Nezaplacené objednávky (mimo dobírku) se zobrazují i hromadně, s označením NEZAPLACENO.
+
 ## 0.7.1
 - Vychystávání: objednávky, které jdou celé z domova (pozice A), jsou ve sbalené sekci „Celé z domova“.
 
