@@ -1,3 +1,6 @@
+## 0.7.1
+- Vychystávání: objednávky, které jdou celé z domova (pozice A), jsou ve sbalené sekci „Celé z domova“.
+
 ## 0.7.0
 - Vychystávání (testovací režim): objednávky ze Shoptetu (stavy Nevyřízená, Vyřizuje se, Převodem) každé 2 min; po objednávkách i hromadně po trase.
 - Návrh, odkud vzít: bedna, která se vyprázdní, pak nejmenší zásoba, další kusy jinde, „doma“ (pozice A).

@@ -682,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.0"
+    server_version = "SkladDANAPO/0.7.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -1210,6 +1210,7 @@ def vychystani_data():
             it["jen_doma"] = (not it["hotovo"]) and m["doma"] >= it["ks"] and not m["plan"]
             if it["hotovo"] or it["jen_doma"]:
                 hotovo += 1
+        o["cela_doma"] = all(i["jen_doma"] or i["hotovo"] for i in items) and any(i["jen_doma"] for i in items)
         o.update(items=items, hotovo=hotovo, celkem=len(items),
                  admin=f"https://www.danapo.cz/admin/objednavky-detail/?id={o['order_id']}")
         out.append(o)

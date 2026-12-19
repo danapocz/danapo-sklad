@@ -371,10 +371,10 @@ async vychystani(arg){
   const head=`<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
      <button class="btn small ${rezim==='obj'?'':'sec'}" onclick="go('vychystani',{rezim:'obj'})">Po objednávkách</button>
      <button class="btn small ${rezim==='trasa'?'':'sec'}" onclick="go('vychystani',{rezim:'trasa'})">Hromadně po trase</button>
-     <span class="mut" style="margin-left:auto">${oo.length} objednávek · obnoveno ${esc((d.posledni||'').slice(11,16))}</span>
+     <span class="mut" style="margin-left:auto">${oo.filter(o=>!o.cela_doma).length} ve skladu (+${oo.filter(o=>o.cela_doma).length} doma) · obnoveno ${esc((d.posledni||'').slice(11,16))}</span>
      <button class="btn small sec" onclick="api('api/objednavky/nacist',{}).then(()=>go('vychystani'))">↻ Načíst teď</button></div>`;
   if(rezim==='obj'){
-    $('#view').innerHTML=head+(oo.map(o=>{const ok=o.hotovo>=o.celkem;
+    const karta=o=>{const ok=o.hotovo>=o.celkem;
       return `<div class="card" style="cursor:pointer" onclick="go('objednavka','${esc(o.code)}')"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span class="code" style="font-size:18px">${esc(o.code)}</span>
         <span class="pill">${esc(o.status)}</span>
@@ -382,7 +382,10 @@ async vychystani(arg){
         ${ok?'<span class="pill ok">✔ nachystáno</span>':''}
         <span class="mut" style="margin-left:auto">${esc(o.date.slice(0,16))}</span></div>
         <div class="mut">${esc(o.shipping)} · ${esc(o.billing)}</div>
-        <div class="bar"><i style="width:${Math.round(100*o.hotovo/Math.max(1,o.celkem))}%"></i></div><div class="mut">${o.hotovo} / ${o.celkem} položek</div></div>`}).join('')||'<div class="msg ok">Nic k vychystání 👍</div>');
+        <div class="bar"><i style="width:${Math.round(100*o.hotovo/Math.max(1,o.celkem))}%"></i></div><div class="mut">${o.hotovo} / ${o.celkem} položek</div></div>`};
+    const sklad=oo.filter(o=>!o.cela_doma), doma=oo.filter(o=>o.cela_doma);
+    $('#view').innerHTML=head+(sklad.map(karta).join('')||'<div class="msg ok">Ve skladu nic k vychystání 👍</div>')+
+      (doma.length?`<details class="card"><summary><b>🏠 Celé z domova (${doma.length})</b> <span class="mut">– vše leží na pozicích A</span></summary>${doma.map(karta).join('')}</details>`:'');
     return;
   }
   // hromadně po trase
