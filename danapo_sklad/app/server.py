@@ -682,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.5"
+    server_version = "SkladDANAPO/0.7.6"
 
     def log_message(self, fmt, *args):
         pass
@@ -1202,7 +1202,10 @@ def mista_zbozi(code, need, rez):
         plan.append({"box": k, "ks": t})
         zbyva -= t
     return {"doma": doma, "mista": [{"box": k, "ks": v} for k, v in sorted(sklad_b.items(), key=lambda kv: natkey(kv[0]))],
-            "plan": plan, "chybi": max(0, zbyva), "loc_shoptet": p.get("loc_p1") or ""}
+            "plan": plan, "chybi": max(0, zbyva), "loc_shoptet": p.get("loc_p1") or "",
+            "shoptet": [{"sklad": n, "ks": k, "pozice": l} for n, k, l in (
+                ("Pozice 1", p.get("st_p1"), p.get("loc_p1")), ("Pozice 2", p.get("st_p2"), p.get("loc_p2")),
+                ("Bedny nezařazené", p.get("st_unsorted"), p.get("loc_un"))) if (k or 0) != 0 or l]}
 
 
 def patro_mista(box):

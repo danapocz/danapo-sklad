@@ -1,3 +1,6 @@
+## 0.7.6
+- Vychystávání: u položky bez pozice se ukáže celý stav ze Shoptetu (Pozice 1/2, bedny nezařazené, kusy a pozice).
+
 ## 0.7.5
 - Doma = jakákoli pozice „A-…“ (A-stul, A-11-E-3(K)); výjimka staré „A-alza“ = sklad B.
 - Vychystání zboží bez pozice z místa, kde se našlo → zápis pozice do Shoptetu (Pozice 1) v „K zápisu do Shoptetu“.
