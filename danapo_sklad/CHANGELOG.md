@@ -1,3 +1,7 @@
+## 0.7.3
+- Pozice „A-číslo…“ (i nestandardní, např. A-11-E-3(K)) = doma.
+- Po potvrzení „Vzato“ stránka zůstane na stejném místě (neskáče na začátek).
+
 ## 0.7.2
 - Vzaté položky a nachystané objednávky zešednou a zůstávají vidět, dokud se v Shoptetu nezmění stav.
 - Nezaplacené objednávky (mimo dobírku) se zobrazují i hromadně, s označením NEZAPLACENO.
