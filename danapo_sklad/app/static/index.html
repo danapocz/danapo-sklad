@@ -377,7 +377,7 @@ async mapa(arg){
      ${R.map(r=>{const a=d[r.k]||{};const lab=r.k.replace('S-','');return `<g class="rk" onclick="go('regal',{patro:'${patro}',regal:'${r.k}'})">
        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="${col(a.zaplneni)}" stroke="#4b5563" stroke-width="1.5"/>
        <text x="${r.x+r.w/2}" y="${r.y+r.h/2-(r.h>60?8:0)}" text-anchor="middle" dominant-baseline="middle" font-size="${r.k.startsWith('S-')?15:18}" font-weight="800" fill="#111827">${lab}</text>
-       ${r.h>60||r.w>100?`<text x="${r.x+r.w/2}" y="${r.y+r.h/2+(r.h>60?14:12)}" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#374151">${a.mist?a.mist+' míst':''}</text>`:''}</g>`}).join('')}
+       ${r.h>60||r.w>100?`<text x="${r.x+r.w/2}" y="${r.y+r.h/2+(r.h>60?14:12)}" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#374151">${a.mist?a.mist+' míst'+(a.zaplneni!=null?' · '+a.zaplneni+' %':''):''}</text>`:(a.zaplneni!=null?`<title>${a.zaplneni} %</title>`:'')}</g>`}).join('')}
    </svg></div>`;
 },
 
@@ -386,8 +386,8 @@ async regal(arg){
   window.lastRegal=arg;
   setTitle(sup?`Šuplíky ${lab} (${patro})`:`Regál ${lab} (${patro})`);
   const rows=await api(`api/regal?patro=${patro}&regal=${encodeURIComponent(regal)}`);
-  const tile=r=>`<div class="tile" onclick="go('bedna','${esc(r.code)}')"><div class="t">${esc(r.bedna?'('+r.bedna+')':r.suplik?r.blok+'-'+r.cislo:'police')}</div>
-     ${r.zaplneni!=null?`<div class="bar"><i style="width:${Math.min(100,r.zaplneni)}%;background:${r.zaplneni>=75?'var(--warn)':'var(--ok)'}"></i></div>`:''}
+  const tile=r=>`<div class="tile" onclick="go('bedna','${esc(r.code)}')"><div class="t">${esc(r.bedna?'('+r.bedna+')':r.suplik?r.blok+'-'+r.cislo:'police')}${r.zaplneni!=null?` <span style="float:right;font-size:13px;color:${r.zaplneni>=100?'var(--bad)':r.zaplneni>=75?'var(--warn)':'var(--ok)'}">${r.zaplneni} %</span>`:''}</div>
+     ${r.zaplneni!=null?`<div class="bar"><i style="width:${Math.min(100,r.zaplneni)}%;background:${r.zaplneni>=100?'var(--bad)':r.zaplneni>=75?'var(--warn)':'var(--ok)'}"></i></div>`:''}
      <div class="s">${fmt(r.polozek)} položek · ${fmt(r.kusu)} ks${r.zaplneni!=null?' · '+r.zaplneni+' %':''}</div>
      ${r.ukazka.map(u=>`<div class="s">${esc(u.product)} ${esc(u.variant||u.name||'')}</div>`).join('')}</div>`;
   let body='';
@@ -404,7 +404,7 @@ async regal(arg){
     const bez=rows.filter(r=>!r.police); if(bez.length) body+=`<div class="shelf"><div class="lbl">?</div><div class="tiles">${bez.map(tile).join('')}</div></div>`;
   }
   $('#view').innerHTML=`<button class="btn small sec" onclick="go('mapa',{patro:'${patro}'})">‹ Zpět na mapu</button>
-    <div class="card" style="margin-top:10px">${sup?'<div class="mut">Každý šuplík cca 15 × 10 × 20 cm. Kód šuplíku např. '+patro+'-'+lab+'1-1.</div>':'<div class="mut">Police E nahoře (u stropu) až A dole (u země). Klikni na bednu pro obsah.</div>'}${body}</div>`;
+    <div class="card" style="margin-top:10px">${sup?'<div class="mut">Každý šuplík cca 15 × 10 × 20 cm. Kód šuplíku např. '+patro+'-'+lab+'1-1.</div>':'<div class="mut">Police E nahoře (u stropu) až A dole (u země). Klikni na bednu pro obsah. Zaplnění je odhad: z rozměrů zboží, a kde chybí, z jeho váhy; velikost beden zatím odhadem.</div>'}${body}</div>`;
 },
 
 async bedna(code){

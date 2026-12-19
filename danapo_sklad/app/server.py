@@ -58,6 +58,8 @@ def objem_bedny(size):
         return rozmer(o.get("objem_mala_bedna", "40x30x17"), 40 * 30 * 17)
     if size == "suplik":
         return 15 * 10 * 20
+    if size == "police":
+        return 200 * 60 * 40   # police regálu 2 m × 0,6 m, výška cca 40 cm (5 polic na 2,2 m)
     return None
 
 
@@ -364,7 +366,7 @@ def box_kind_for(code):
         return "bedna", "suplik"
     if "(" in code:
         return "bedna", "mala"
-    return "police", ""
+    return "police", "police"
 
 
 def ensure_box(code, user="Shoptet"):
@@ -397,6 +399,11 @@ def sync_contents():
         add(r["dst_box"], r["product"], r["qty"])
     manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
     with LOCK:
+        # druh a velikost míst ze Shoptetu podle kódu (oprava starších záznamů bez velikosti)
+        for (c, k, sz) in CON.execute("SELECT code, kind, size FROM boxes WHERE created_by='Shoptet' AND kind<>'nezarazena'").fetchall():
+            nk, ns = box_kind_for(c)
+            if (k, sz) != (nk, ns):
+                CON.execute("UPDATE boxes SET kind=?, size=? WHERE code=?", (nk, ns, c))
         # dříve založené „police“ z neplatných pozic (0, kód produktu…) pryč
         for (c,) in CON.execute("SELECT code FROM boxes WHERE created_by='Shoptet' AND kind<>'nezarazena'").fetchall():
             if not platna_pozice(c):
@@ -672,7 +679,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.6.1"
+    server_version = "SkladDANAPO/0.6.2"
 
     def log_message(self, fmt, *args):
         pass
