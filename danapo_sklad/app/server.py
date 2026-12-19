@@ -550,10 +550,10 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
             if p["pair_code"] in s_["pairs"] and ok(s_):
                 push(s_["code"], "leží tu jiná varianta stejné karty")
     if maly:
-        for s_ in cand:
-            if s_["size"] == "suplik" and ok(s_) and (not s_["pairs"] or (p.get("category") in s_["cats"])):
-                push(s_["code"], "malé zboží → šuplík")
-                break
+        supliky = [s_ for s_ in cand if s_["size"] == "suplik" and ok(s_)]
+        # nejdřív šuplík se stejnou kategorií, pak nejprázdnější šuplík
+        for s_ in sorted(supliky, key=lambda s_: (p.get("category") not in s_["cats"], s_["zaplneni"] or 0))[:2]:
+            push(s_["code"], "malé zboží → šuplík" + (" se stejnou kategorií" if p.get("category") in s_["cats"] else ""))
     for s_ in cand:
         if len(out) >= n:
             break
@@ -622,7 +622,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.2"
+    server_version = "SkladDANAPO/0.4.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -712,6 +712,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(q(
                     "SELECT code,name,variant,img,st_unsorted,st_p1,loc_p1 FROM products "
                     "WHERE code LIKE ? OR name LIKE ? OR ean LIKE ? OR variant LIKE ? ORDER BY st_unsorted DESC LIMIT 30", (t, t, t, t)))
+            if path == "/api/prehled_mist":
+                st = box_stats()
+                return self.send({
+                    "bedny": sum(1 for x in st.values() if x["kind"] == "bedna" and x["size"] != "suplik"),
+                    "supliky": sum(1 for x in st.values() if x["size"] == "suplik"),
+                    "police": sum(1 for x in st.values() if x["kind"] == "police"),
+                    "ukazka_supliku": sorted([x["code"] for x in st.values() if x["size"] == "suplik"], key=natkey)[:10],
+                })
             if path == "/api/chybne_pozice":
                 out = []
                 for p in q("SELECT code, name, variant, loc_p1, loc_p2, st_p1, st_p2 FROM products "

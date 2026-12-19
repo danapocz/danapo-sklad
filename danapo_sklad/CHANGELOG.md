@@ -1,3 +1,7 @@
+## 0.4.3
+- Malé zboží: návrh až 2 šuplíků (nejdřív se stejnou kategorií, pak nejprázdnější), bez ohledu na to, co v šuplíku leží.
+- Nastavení: přehled, kolik beden, polic a šuplíků aplikace zná.
+
 ## 0.4.2
 - Platí jen pozice ve tvaru B-1-4-D(5) / B-1-20-D / B-1-A1-1; nesmysly z pole Pozice (0, kód produktu…) se ignorují.
 - Nastavení: seznam chybných pozic ve Shoptetu k opravě.
