@@ -682,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.6"
+    server_version = "SkladDANAPO/0.7.7"
 
     def log_message(self, fmt, *args):
         pass
@@ -1230,7 +1230,17 @@ def vychystani_data():
             it["varianta"] = it.get("varianta") or p.get("variant") or ""
             m = mista_zbozi(it["kod"], max(0, it["ks"] - vz), rez)
             it.update(m)
-            it["jen_doma"] = (not it["hotovo"]) and m["doma"] >= it["ks"] and not m["plan"]
+            # doma: na pozici A je dost kusů / vyrábí se („udělat“) / prodává se do mínusu a sežene se (pozice A, nic skladem)
+            lokace = [(p.get(k) or "").strip().lower() for k in ("loc_p1", "loc_p2", "loc_un")]
+            if any(l.startswith("udělat") or l.startswith("udelat") for l in lokace) and not m["plan"]:
+                it["doma_typ"] = "vyrobit"
+            elif m["doma"] >= it["ks"] and not m["plan"]:
+                it["doma_typ"] = "doma"
+            elif not m["plan"] and (je_doma(p.get("loc_p1")) or je_doma(p.get("loc_p2"))):
+                it["doma_typ"] = "sehnat"
+            else:
+                it["doma_typ"] = ""
+            it["jen_doma"] = (not it["hotovo"]) and bool(it["doma_typ"])
             if it["hotovo"] or it["jen_doma"]:
                 hotovo += 1
         o["cela_doma"] = all(i["jen_doma"] or i["hotovo"] for i in items) and any(i["jen_doma"] for i in items)

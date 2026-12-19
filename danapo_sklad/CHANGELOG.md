@@ -1,3 +1,6 @@
+## 0.7.7
+- Vychystávání: pozice „udělat“ = 🔧 vyrobit (David); pozice doma A-… bez kusů a nic ve skladu B = 🛒 sehnat (David). Obojí patří do „Celé z domova“.
+
 ## 0.7.6
 - Vychystávání: u položky bez pozice se ukáže celý stav ze Shoptetu (Pozice 1/2, bedny nezařazené, kusy a pozice).
 

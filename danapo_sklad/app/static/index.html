@@ -385,7 +385,7 @@ async vychystani(arg){
         <div class="bar"><i style="width:${Math.round(100*o.hotovo/Math.max(1,o.celkem))}%"></i></div><div class="mut">${o.hotovo} / ${o.celkem} položek</div></div>`};
     const sklad=oo.filter(o=>!o.cela_doma), doma=oo.filter(o=>o.cela_doma);
     $('#view').innerHTML=head+(sklad.map(karta).join('')||'<div class="msg ok">Ve skladu nic k vychystání 👍</div>')+
-      (doma.length?`<details class="card"><summary><b>🏠 Celé z domova (${doma.length})</b> <span class="mut">– vše leží na pozicích A</span></summary>${doma.map(karta).join('')}</details>`:'');
+      (doma.length?`<details class="card"><summary><b>🏠 Celé z domova (${doma.length})</b> <span class="mut">– doma, vyrobit nebo sehnat (David)</span></summary>${doma.map(karta).join('')}</details>`:'');
     return;
   }
   // hromadně po trase
@@ -574,7 +574,7 @@ function pickRow(it,obj,detail){
   const need=it.ks-it.vychystano;
   let stav='';
   if(it.hotovo) stav=`<span class="pill ok">✔ nachystáno</span> ${it.picks.map(p=>`<span class="mut">${fmt(p.qty)} ks z ${esc(p.box)} (${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
-  else if(it.jen_doma) stav=`<span class="pill">🏠 doma – připraví David</span>`;
+  else if(it.jen_doma) stav=({vyrobit:'<span class="pill">🔧 vyrobit – David</span>',sehnat:'<span class="pill warn">🛒 sehnat – David (není skladem)</span>'}[it.doma_typ]||'<span class="pill">🏠 doma – připraví David</span>');
   else if(!it.plan.length) stav=`<span class="pill bad">Bez pozice – hledat</span>
       <div class="mut">Shoptet: ${(it.shoptet||[]).map(x=>`${esc(x.sklad)} ${fmt(x.ks)} ks${x.pozice?' ('+esc(x.pozice)+')':''}`).join(' · ')||'nic'}</div>
       <div class="manual"><input id="nb_${obj}_${it.idx}" placeholder="kde jsem to našel (B-1-4-D(5), doma A-…)"><button class="btn small ok" onclick="vzato('${esc(obj)}',${it.idx},$('#nb_${obj}_${it.idx}').value,${need})">Vzato odtud</button></div>`;
