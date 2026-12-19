@@ -1,3 +1,7 @@
+## 0.3.2
+- Fotka varianty z exportu Sklad_aplikace (defaultImage), jinak první fotka karty.
+- U variant se zobrazuje název varianty (ze sloupců variant:*), hledat jde i podle něj.
+
 ## 0.3.1
 - Náhled fotky u zboží (bedna, zařazení, hledání, detail); kliknutím se otevře velká fotka. Varianta má svoji fotku, jinak titulní fotku karty.
 

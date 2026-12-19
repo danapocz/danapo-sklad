@@ -42,6 +42,7 @@ th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertic
 th{color:var(--mut);font-weight:600;font-size:12px}
 h2{font-size:18px;margin:4px 0 10px}
 .hide{display:none}
+.var{font-weight:700;color:#3730a3;font-size:14px}
 .th{width:56px;height:56px;flex:0 0 56px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--line);cursor:zoom-in}
 .th.big{width:120px;height:120px;flex-basis:120px}
 .th.none{display:inline-flex;align-items:center;justify-content:center;color:#c0c4ca;font-size:22px;cursor:default}
@@ -100,6 +101,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const fmt=n=>n==null?'–':(+n).toLocaleString('cs-CZ');
 let S={view:'home'};      // stav obrazovky
 function th(i,big){ const c=big?'th big':'th'; return i&&i.img?`<img class="${c}" loading="lazy" src="${esc(i.img)}" alt="" onclick="event.stopPropagation();lb('${esc(i.img)}','${esc((i.product||i.code)+' – '+(i.name||'')).replace(/'/g,'')}')" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'th none',textContent:'📷'}))">`:`<span class="${c} none">📷</span>`; }
+const vr=i=>i&&i.variant?`<div class="var">▸ ${esc(i.variant)}</div>`:'';
 function lb(src,txt){ $('#lbimg').src=src; $('#lbtxt').textContent=txt; $('#lb').style.display='flex'; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('#lb').style.display='none'; });
 let onScanHandler=null;   // co dělá sken na aktuální obrazovce
@@ -223,7 +225,7 @@ async zarazeni(arg){
       <button class="btn small sec noprint" onclick="window.print()">🖨 Tisk seznamu</button></div>
     ${items.length?'':'<div class="msg ok">Bedna je prázdná – vše zařazeno 👍</div>'}
     <div class="card"><table class="tbl"><tr><th>#</th><th>Foto</th><th>Kód</th><th>Název</th><th>Rozměry / váha</th><th>ks</th><th>Ulož do</th><th class="noprint"></th></tr>
-    ${items.map((i,k)=>`<tr id="r_${k}"><td class="mut">${k+1}</td><td>${th(i)}</td><td class="code">${esc(i.product)}</td><td>${esc(i.name||'')}</td>
+    ${items.map((i,k)=>`<tr id="r_${k}"><td class="mut">${k+1}</td><td>${th(i)}</td><td class="code">${esc(i.product)}</td><td>${vr(i)}${esc(i.name||'')}</td>
       <td class="mut">${i.w?`${fmt(i.w)}×${fmt(i.h)}×${fmt(i.d)} cm`:'<span class="pill warn">bez rozměrů</span>'}<br>${i.weight?fmt(i.weight)+' kg':''}</td>
       <td><input class="n" id="q_${k}" type="number" min="1" max="${i.qty}" value="${i.qty}"></td>
       <td><input class="t" id="t_${k}" value="${esc(i.navrh.kam)}" placeholder="vyber místo"><div class="mut">${esc(i.navrh.proc)}</div></td>
@@ -244,7 +246,7 @@ async zarazeni(arg){
    <div class="card"><div class="big">${esc(b.code)}</div><div class="mut">${fmt(b.kusu)} ks · ${items.length} položek · seřazeno podle trasy</div></div>
    ${items.length?'':'<div class="msg ok">Bedna je prázdná – vše zařazeno 👍</div>'}
    <div class="card">${items.map(i=>`<div class="row" onclick="go('krok',{box:'${esc(b.code)}',product:'${esc(i.product)}'})" style="cursor:pointer">${th(i)}
-      <div class="grow"><span class="code">${esc(i.product)}</span> · ${fmt(i.qty)} ks<div class="mut">${esc(i.name||'')}</div></div>
+      <div class="grow"><span class="code">${esc(i.product)}</span> · ${fmt(i.qty)} ks${vr(i)}<div class="mut">${esc(i.name||'')}</div></div>
       <div style="text-align:right">${i.navrh.kam?`<span class="code">${esc(i.navrh.kam)}</span><div class="mut">${esc(i.navrh.proc)}</div>`:'<span class="pill warn">bez místa</span>'}</div></div>`).join('')}</div>
    ${b.volne_bedny&&b.volne_bedny.length?`<div class="card"><h2>Bedny s volným místem</h2>${b.volne_bedny.map(x=>`<span class="pill ok" style="margin:2px">${esc(x.code)} · ${x.zaplneni} %</span>`).join(' ')}</div>`:''}`;
 },
@@ -257,7 +259,7 @@ async krok(arg){
   const n=it.navrh;
   $('#scan').placeholder='Naskenuj cílovou bednu nebo polici…';
   $('#view').innerHTML=`
-   <div class="card"><div style="display:flex;gap:12px;align-items:flex-start">${th(it,true)}<div><div class="mut">Zboží</div><div class="code" style="font-size:20px">${esc(it.product)}</div><div>${esc(it.name||'')}</div></div></div>
+   <div class="card"><div style="display:flex;gap:12px;align-items:flex-start">${th(it,true)}<div><div class="mut">Zboží</div><div class="code" style="font-size:20px">${esc(it.product)}</div>${vr(it)}<div>${esc(it.name||'')}</div></div></div>
      <div class="mut">${it.w?`${fmt(it.w)} × ${fmt(it.h)} × ${fmt(it.d)} cm`:'bez rozměrů'} · ${it.weight?fmt(it.weight)+' kg':'bez váhy'}</div>
      <div class="qty" style="margin-top:10px">Počet: <button onclick="q(-1)">−</button><input id="mqty" type="number" min="1" max="${it.qty}" value="${it.qty}"><button onclick="q(1)">+</button> <span class="mut">z ${fmt(it.qty)} ks</span></div></div>
    <div class="card" style="text-align:center"><div class="mut">Ulož do</div>
@@ -295,7 +297,7 @@ async bedna(code){
 async zbozi(code){
   setTitle('Zboží '+code);
   const p=await api('api/product?code='+encodeURIComponent(code));
-  $('#view').innerHTML=`<div class="card"><div style="display:flex;gap:12px;align-items:flex-start">${th(p,true)}<div><div class="code" style="font-size:20px">${esc(p.code)}</div><div>${esc(p.name||'')}</div></div></div>
+  $('#view').innerHTML=`<div class="card"><div style="display:flex;gap:12px;align-items:flex-start">${th(p,true)}<div><div class="code" style="font-size:20px">${esc(p.code)}</div>${vr(p)}<div>${esc(p.name||'')}</div></div></div>
    <div class="mut">${p.w?`${fmt(p.w)} × ${fmt(p.h)} × ${fmt(p.d)} cm`:'bez rozměrů'} · ${p.weight?fmt(p.weight)+' kg':'bez váhy'}</div>
    <table style="margin-top:10px"><tr><th>Shoptet</th><th>ks</th><th>pozice</th></tr>
    <tr><td>Pozice 1</td><td>${fmt(p.st_p1)}</td><td class="code">${esc(p.loc_p1||'')}</td></tr>
@@ -346,7 +348,7 @@ function boxCard(b,withQty){
    ${b.created_by==='Shoptet'?`<div class="mut">📋 Obsah se bere ze Shoptetu (sklad Bedny nezařazené, pozice ${esc(b.code.replace(/^N-/,''))}). Ruční změny tady přepíše další načtení – opravuj v Shoptetu.</div>`:''}
    ${z!=null?`<div class="bar"><i style="width:${Math.min(100,z)}%;background:${z>=75?'var(--warn)':'var(--ok)'}"></i></div><div class="mut">zaplnění ${z} %</div>`:''}
    ${b.varovani?`<div class="msg warn" style="margin-top:8px">⚠ ${esc(b.varovani)}</div>`:''}
-   ${b.items.map(i=>`<div class="row">${th(i)}<div class="grow"><span class="code" onclick="go('zbozi','${esc(i.product)}')">${esc(i.product)}</span><div class="mut">${esc(i.name||'')}</div></div>
+   ${b.items.map(i=>`<div class="row">${th(i)}<div class="grow"><span class="code" onclick="go('zbozi','${esc(i.product)}')">${esc(i.product)}</span>${vr(i)}<div class="mut">${esc(i.name||'')}</div></div>
      ${withQty?`<div class="qty"><button onclick="adj('${esc(b.code)}','${esc(i.product)}',-1)">−</button><b style="min-width:34px;text-align:center">${fmt(i.qty)}</b><button onclick="adj('${esc(b.code)}','${esc(i.product)}',1)">+</button></div>`:`<b>${fmt(i.qty)} ks</b>`}</div>`).join('')}</div>`;
 }
 
@@ -361,7 +363,7 @@ function renderReceive(b,lastId){
 let hT=null;
 function hledej(t,box){ clearTimeout(hT); if(t.trim().length<2){$('#res').innerHTML='';return}
   hT=setTimeout(async()=>{ const r=await api('api/search?q='+encodeURIComponent(t));
-    $('#res').innerHTML=r.map(p=>`<div class="row" onclick="pridej('${esc(box)}','${esc(p.code)}')">${th(p)}<div class="grow"><span class="code">${esc(p.code)}</span><div class="mut">${esc(p.name||'')}</div></div><span class="mut">${p.st_unsorted?'nezař. '+fmt(p.st_unsorted)+' ks':''}</span><button class="btn small">+</button></div>`).join('')||'<div class="mut">Nic nenalezeno.</div>'; },250); }
+    $('#res').innerHTML=r.map(p=>`<div class="row" onclick="pridej('${esc(box)}','${esc(p.code)}')">${th(p)}<div class="grow"><span class="code">${esc(p.code)}</span>${vr(p)}<div class="mut">${esc(p.name||'')}</div></div><span class="mut">${p.st_unsorted?'nezař. '+fmt(p.st_unsorted)+' ks':''}</span><button class="btn small">+</button></div>`).join('')||'<div class="mut">Nic nenalezeno.</div>'; },250); }
 async function pridej(box,code){
   const qty=+($('#pqty')?.value||1);
   try{ const r=await api('api/receive',{box,product:code,qty}); msg(`+${qty} ks <span class="code">${esc(code)}</span> ${esc(r.product.name||'')}`); renderReceive(r.box);}catch(e){msg(esc(e.message),'bad')} }
