@@ -682,7 +682,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.1"
+    server_version = "SkladDANAPO/0.7.4"
 
     def log_message(self, fmt, *args):
         pass
@@ -838,7 +838,7 @@ class H(BaseHTTPRequestHandler):
                 for p in q("SELECT code, name, variant, loc_p1, loc_p2, st_p1, st_p2 FROM products "
                            "WHERE (loc_p1<>'' AND loc_p1 IS NOT NULL) OR (loc_p2<>'' AND loc_p2 IS NOT NULL)"):
                     for sk, loc, n in (("Pozice 1", p["loc_p1"], p["st_p1"]), ("Pozice 2", p["loc_p2"], p["st_p2"])):
-                        if loc and not first_loc(loc):
+                        if loc and not first_loc(loc) and not re.match(r"^\s*A-\d", loc, re.I):
                             out.append({"code": p["code"], "name": p["name"], "variant": p["variant"],
                                         "sklad": sk, "pozice": loc, "kusu": n})
                 out.sort(key=lambda r: natkey(r["code"]))
@@ -1164,13 +1164,20 @@ def mista_zbozi(code, need, rez):
         mista[r["box"]] = r["qty"]
     if loc1:
         mista[loc1] = max(0.0, (p.get("st_p1") or 0) + rez.get(code, 0))
+    # doma = jakákoli pozice začínající „A-“ + číslo (i nestandardní, např. A-11-E-3(K))
+    raw1 = (p.get("loc_p1") or "").strip().upper()
+    raw2 = (p.get("loc_p2") or "").strip().upper()
+    if re.match(r"^A-\d", raw1):
+        mista["A-" + raw1[2:]] = max(0.0, (p.get("st_p1") or 0) + rez.get(code, 0))
+    if re.match(r"^A-\d", raw2) and (p.get("st_p2") or 0) > 0:
+        mista["A2-" + raw2[2:]] = p.get("st_p2") or 0
     # už vychystané kusy (v testovacím režimu Shoptet o nich neví podle boxu) – odečíst
     for r in q("SELECT box, SUM(qty) n FROM picks WHERE product=? AND undone=0 AND order_code IN "
                "(SELECT code FROM orders WHERE status IN (%s)) GROUP BY box" % ",".join("?" * len(OTEVRENE_STAVY)),
                (code, *OTEVRENE_STAVY)):
         if r["box"] in mista:
             mista[r["box"]] = max(0.0, mista[r["box"]] - r["n"])
-    doma = sum(v for k, v in mista.items() if k.upper().startswith("A-"))
+    doma = sum(v for k, v in mista.items() if k.upper().startswith(("A-", "A2-")))
     sklad_b = {k: v for k, v in mista.items() if v > 0 and (k.upper().startswith("B-") or k.startswith("N-"))}
     # nejlepší: bedna, která se tím vyprázdní (poslední kusy), pak nejmenší zásoba, pak po trase
     order = sorted(sklad_b.items(), key=lambda kv: (0 if kv[1] <= need else 1, kv[1], natkey(kv[0])))

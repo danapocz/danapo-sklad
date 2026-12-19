@@ -173,7 +173,7 @@ async function api(path,data,raw){
 }
 function beep(ok){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=ok?880:220;g.gain.value=.15;o.start();o.stop(a.currentTime+(ok?.08:.35))}catch(e){} if(navigator.vibrate)navigator.vibrate(ok?40:[80,60,80])}
 function msg(text,kind='ok'){ $('#msg').innerHTML=text?`<div class="msg ${kind}">${text}</div>`:''; if(text)beep(kind!=='bad'); }
-function focusScan(){ if(window.matchMedia('(pointer:fine)').matches||S.keepFocus) $('#scan').focus(); }
+function focusScan(){ if(window.matchMedia('(pointer:fine)').matches||S.keepFocus) $('#scan').focus({preventScroll:true}); }
 function setTitle(t,back=true){ $('#title').textContent=t; $('#back').classList.toggle('hide',!back); }
 
 async function onScan(e){
@@ -590,10 +590,10 @@ function pickRow(it,obj,detail){
 }
 async function vzato(obj,idx,box,qty){
   box=(box||'').trim(); if(!box) return msg('Vyplň místo.','bad');
-  try{ const r=await api('api/vychystat',{order:obj,idx,box,qty}); await go(S.view,S.arg);
+  try{ const r=await api('api/vychystat',{order:obj,idx,box,qty}); const y=window.scrollY; await go(S.view,S.arg); window.scrollTo(0,y);
     msg(`✔ Vzato ${fmt(qty)} ks z <span class="code">${esc(box)}</span> <button class="btn small sec" onclick="pickZpet(${r.pick_id})">Vrátit</button>`);}catch(e){msg(esc(e.message),'bad')}
 }
-async function pickZpet(id){ if(!confirm('Vrátit toto vychystání?')) return; await api('api/vychystat/zpet',{id}); go(S.view,S.arg); }
+async function pickZpet(id){ if(!confirm('Vrátit toto vychystání?')) return; await api('api/vychystat/zpet',{id}); const y=window.scrollY; await go(S.view,S.arg); window.scrollTo(0,y); }
 async function undo(id){
   if(!confirm('Vrátit tento zápis?')) return;
   try{ await api('api/undo',{id}); msg('Vráceno.','warn'); if(S.view==='historie') go('historie'); else if(S.arg&&S.arg.box) go(S.view==='krok'?'zarazeni':S.view,{box:S.arg.box}); }catch(e){msg(esc(e.message),'bad')}

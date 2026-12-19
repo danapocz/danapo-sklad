@@ -1,3 +1,6 @@
+## 0.7.4
+- Oprava: změny z 0.7.3 se do verze nedostaly (pozice A-… doma, bez skákání na začátek).
+
 ## 0.7.3
 - Pozice „A-číslo…“ (i nestandardní, např. A-11-E-3(K)) = doma.
 - Po potvrzení „Vzato“ stránka zůstane na stejném místě (neskáče na začátek).
