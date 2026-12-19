@@ -598,6 +598,19 @@ def suggest(product_code, exclude_box=None, stats=None, n=3):
     return out[:n]
 
 
+def parse_loc(code):
+    """B-1-4-D(5) → budova B, patro 1, regál 4, police D, bedna 5. Šuplík B-1-A1-1 → regál A, blok 1, šuplík 1."""
+    m = re.match(r"^([A-Z])-(\d+[A-Z]?)-([A-Z0-9]+)(?:-([A-Z0-9]+))?(?:\((\d+)\))?$", code or "", re.I)
+    if not m:
+        return None
+    b, fl, rack, shelf, box = m.groups()
+    d = {"budova": b.upper(), "patro": fl.upper(), "regal": rack.upper(), "police": (shelf or "").upper(), "bedna": box or ""}
+    sm = re.match(r"^([A-H])(\d)$", d["regal"], re.I)
+    if sm and shelf and shelf.isdigit():
+        d.update(suplik=True, regal=sm.group(1).upper(), blok=sm.group(2), cislo=shelf)
+    return d
+
+
 def free_boxes(limit=8, stats=None):
     stats = stats if stats is not None else box_stats()
     out = [{"code": s_["code"], "zaplneni": s_["zaplneni"]} for s_ in stats.values()
@@ -648,7 +661,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.4.5"
+    server_version = "SkladDANAPO/0.5.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -738,6 +751,37 @@ class H(BaseHTTPRequestHandler):
                 return self.send(q(
                     "SELECT code,name,variant,img,st_unsorted,st_p1,loc_p1 FROM products "
                     "WHERE code LIKE ? OR name LIKE ? OR ean LIKE ? OR variant LIKE ? ORDER BY st_unsorted DESC LIMIT 30", (t, t, t, t)))
+            if path in ("/api/mapa", "/api/regal"):
+                floor = qs.get("patro", "B-1").upper()          # např. B-1
+                rack = qs.get("regal", "").upper()
+                st = box_stats()
+                counts = {r["box"]: (r["n"], r["k"]) for r in q(
+                    "SELECT box, COUNT(*) n, SUM(qty) k FROM box_items WHERE qty>0 GROUP BY box")}
+                out = {}
+                for code, x in st.items():
+                    L = parse_loc(code)
+                    if not L or f'{L["budova"]}-{L["patro"]}' != floor:
+                        continue
+                    key = ("S-" if L.get("suplik") else "") + L["regal"]
+                    n, k = counts.get(code, (0, 0))
+                    if path == "/api/mapa":
+                        a = out.setdefault(key, {"regal": key, "mist": 0, "polozek": 0, "kusu": 0, "zapl": []})
+                        a["mist"] += 1
+                        a["polozek"] += n
+                        a["kusu"] += k or 0
+                        if x["zaplneni"] is not None:
+                            a["zapl"].append(x["zaplneni"])
+                    elif key == rack:
+                        items = q("SELECT bi.product, bi.qty, p.name, p.variant, p.img FROM box_items bi "
+                                  "LEFT JOIN products p ON p.code=bi.product WHERE bi.box=? AND bi.qty>0 LIMIT 4", (code,))
+                        out[code] = dict(L, code=code, kind=x["kind"], zaplneni=x["zaplneni"], polozek=n, kusu=k or 0,
+                                         ukazka=items)
+                if path == "/api/mapa":
+                    for a in out.values():
+                        a["zaplneni"] = round(sum(a["zapl"]) / len(a["zapl"])) if a["zapl"] else None
+                        del a["zapl"]
+                    return self.send(out)
+                return self.send(sorted(out.values(), key=lambda r: natkey(r["code"])))
             if path == "/api/prehled_mist":
                 st = box_stats()
                 return self.send({

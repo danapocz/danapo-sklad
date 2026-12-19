@@ -1,5 +1,5 @@
 name: Sklad DANAPO
-version: "0.4.5"
+version: "0.5.0"
 slug: danapo_sklad
 description: Skladový systém DANAPO – bedny, pozice, příjem a zařazení zboží
 url: https://github.com/danapocz/danapo-sklad

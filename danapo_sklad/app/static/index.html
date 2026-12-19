@@ -42,6 +42,17 @@ th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertic
 th{color:var(--mut);font-weight:600;font-size:12px}
 h2{font-size:18px;margin:4px 0 10px}
 .hide{display:none}
+.plan svg{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:12px}
+.plan .rk{cursor:pointer}.plan .rk:hover rect{stroke:var(--pri);stroke-width:3}
+.shelf{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:10px;align-items:flex-start}
+.shelf .lbl{width:34px;font-weight:800;font-size:20px;color:var(--mut);flex:0 0 34px;text-align:center}
+.tiles{display:flex;flex-wrap:wrap;gap:8px;flex:1}
+.tile{border:1px solid var(--line);border-radius:10px;padding:8px;min-width:120px;max-width:200px;cursor:pointer;background:#fff;flex:1 1 140px}
+.tile:hover{border-color:var(--pri)}.tile.empty{background:#f7f8fa;color:var(--mut);cursor:default}
+.tile .t{font-family:ui-monospace,Consolas,monospace;font-weight:800}
+.tile .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawers{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.drawers .tile{min-width:0;padding:6px;text-align:center}
 .var{font-weight:700;color:#3730a3;font-size:14px}
 .cp{border:0;background:none;cursor:pointer;color:#9aa1ab;font-size:14px;padding:0 4px}.cp:hover{color:var(--pri)}
 .pill.click{cursor:pointer}.pill.click:hover{filter:brightness(.95);outline:1px solid currentColor}
@@ -90,6 +101,7 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
   <a data-v="home" onclick="go('home')">🏠 Domů</a>
   <a data-v="prijem" onclick="go('prijem')">📥 Příjem do bedny</a>
   <a data-v="zarazeni" onclick="go('zarazeni')">📦 Zařadit bednu</a>
+  <a data-v="mapa" onclick="go('mapa')">🗺️ Mapa skladu</a>
   <div class="sep"></div>
   <a data-v="shoptet" onclick="go('shoptet')">🔁 K zápisu do Shoptetu</a>
   <a data-v="historie" onclick="go('historie')">🕘 Historie</a>
@@ -133,6 +145,17 @@ const pills=(navrhy,fn)=>(navrhy||[]).map(n=>`<span class="pill ok click" style=
 const vr=i=>i&&i.variant?`<div class="var">▸ ${esc(i.variant)}</div>`:'';
 function lb(src,txt){ $('#lbimg').src=src; $('#lbtxt').textContent=txt; $('#lb').style.display='flex'; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('#lb').style.display='none'; });
+const PLAN={'B-1':[
+ {k:'1',x:17,y:339,w:39,h:124},{k:'2',x:17,y:476,w:39,h:124},{k:'3',x:65,y:621,w:126,h:37},
+ {k:'4',x:118,y:190,w:126,h:38},{k:'5',x:118,y:239,w:126,h:38},{k:'6',x:118,y:321,w:126,h:38},{k:'7',x:118,y:367,w:126,h:38},
+ {k:'8',x:118,y:460,w:126,h:38},{k:'9',x:118,y:508,w:126,h:38},{k:'10',x:301,y:321,w:125,h:38},{k:'11',x:301,y:367,w:125,h:38},
+ {k:'12',x:301,y:460,w:125,h:38},{k:'13',x:301,y:508,w:125,h:38},{k:'14',x:347,y:621,w:125,h:37},{k:'15',x:482,y:321,w:125,h:38},
+ {k:'16',x:482,y:367,w:125,h:38},{k:'17',x:482,y:460,w:125,h:38},{k:'18',x:482,y:508,w:125,h:38},{k:'19',x:482,y:621,w:126,h:37},
+ {k:'20',x:642,y:439,w:38,h:125},{k:'21',x:642,y:572,w:38,h:93},{k:'22',x:754,y:572,w:39,h:93},{k:'23',x:800,y:572,w:38,h:93},
+ {k:'S-A',x:707,y:227,w:48,h:24},{k:'S-B',x:755,y:227,w:48,h:24},{k:'S-C',x:707,y:251,w:48,h:24},{k:'S-D',x:755,y:251,w:48,h:24},
+ {k:'S-E',x:707,y:310,w:48,h:24},{k:'S-F',x:755,y:310,w:48,h:24},{k:'S-G',x:707,y:334,w:48,h:24},{k:'S-H',x:755,y:334,w:48,h:24}]};
+const STATIC=[{x:889,y:0,w:561,h:367,t:'Kancelář'},{x:852,y:0,w:37,h:83,t:'WC'},{x:615,y:227,w:90,h:123,t:'Schody'},
+ {x:824,y:83,w:65,h:125,t:'Nezař.'},{x:330,y:0,w:80,h:20,t:'Vchod'}];
 let onScanHandler=null;   // co dělá sken na aktuální obrazovce
 const PC=()=>window.innerWidth>=1000;
 function layout(){document.body.classList.toggle('pc',PC())}
@@ -185,6 +208,7 @@ async home(){
   <div class="grid">
     <button class="btn" onclick="go('prijem')">📥 Příjem do bedny nezařazených<small>skenuj zboží do bedny</small></button>
     <button class="btn" onclick="go('zarazeni')">📦 Zařadit bednu na pozice<small>bedna nezařazených → police a bedny</small></button>
+    <button class="btn sec" onclick="go('mapa')">🗺️ Mapa skladu<small>patro → regál → bedna → obsah</small></button>
     <button class="btn sec" onclick="go('shoptet')">🔁 K zápisu do Shoptetu<small>${pend.length} přesunů čeká</small></button>
     <button class="btn sec" onclick="go('historie')">🕘 Historie a vrácení<small>kdo, co, kdy</small></button>
     <button class="btn sec" onclick="go('nastaveni')">⚙️ Nastavení a data<small>${me.last_import?'data ze Shoptetu: '+esc(me.last_import):'data nenahrána'}</small></button>
@@ -321,10 +345,57 @@ async krok(arg){
   };
 },
 
+async mapa(arg){
+  const patro=(arg&&arg.patro)||'B-1';
+  setTitle('Mapa skladu');
+  const d=await api('api/mapa?patro='+patro);
+  const col=z=>z==null?'#eef0f3':z>=PLNA?'#fde2e2':z>=50?'#fff1d6':'#e3f6e9';
+  const PLNA=75;
+  const R=PLAN[patro]||[];
+  $('#view').innerHTML=`<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Patro:</b>
+     <button class="btn small ${patro==='B-1'?'':'sec'}" onclick="go('mapa',{patro:'B-1'})">Sklad B – 1. patro</button>
+     <button class="btn small sec" disabled title="plánek doplníme">Sklad B – 2. patro (doplníme)</button>
+     <span class="mut" style="margin-left:auto">Klikni na regál. Barva = zaplnění (zelená volno, oranžová půl, červená plno, šedá neznámé).</span></div>
+   <div class="plan"><svg viewBox="-10 -10 1470 700" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+     <rect x="0" y="0" width="1450" height="675" fill="none" stroke="#9aa1ab" stroke-width="2"/>
+     ${STATIC.map(o=>`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="#f3f4f6" stroke="#c9cdd3"/><text x="${o.x+o.w/2}" y="${o.y+o.h/2}" text-anchor="middle" dominant-baseline="middle" font-size="16" fill="#6b7280">${o.t}</text>`).join('')}
+     ${R.map(r=>{const a=d[r.k]||{};const lab=r.k.replace('S-','');return `<g class="rk" onclick="go('regal',{patro:'${patro}',regal:'${r.k}'})">
+       <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="4" fill="${col(a.zaplneni)}" stroke="#4b5563" stroke-width="1.5"/>
+       <text x="${r.x+r.w/2}" y="${r.y+r.h/2-(r.h>60?8:0)}" text-anchor="middle" dominant-baseline="middle" font-size="${r.k.startsWith('S-')?15:18}" font-weight="800" fill="#111827">${lab}</text>
+       ${r.h>60||r.w>100?`<text x="${r.x+r.w/2}" y="${r.y+r.h/2+(r.h>60?14:12)}" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#374151">${a.mist?a.mist+' míst':''}</text>`:''}</g>`}).join('')}
+   </svg></div>`;
+},
+
+async regal(arg){
+  const {patro,regal}=arg; const sup=regal.startsWith('S-'); const lab=regal.replace('S-','');
+  window.lastRegal=arg;
+  setTitle(sup?`Šuplíky ${lab} (${patro})`:`Regál ${lab} (${patro})`);
+  const rows=await api(`api/regal?patro=${patro}&regal=${encodeURIComponent(regal)}`);
+  const tile=r=>`<div class="tile" onclick="go('bedna','${esc(r.code)}')"><div class="t">${esc(r.bedna?'('+r.bedna+')':r.suplik?r.blok+'-'+r.cislo:'police')}</div>
+     ${r.zaplneni!=null?`<div class="bar"><i style="width:${Math.min(100,r.zaplneni)}%;background:${r.zaplneni>=75?'var(--warn)':'var(--ok)'}"></i></div>`:''}
+     <div class="s">${fmt(r.polozek)} položek · ${fmt(r.kusu)} ks${r.zaplneni!=null?' · '+r.zaplneni+' %':''}</div>
+     ${r.ukazka.map(u=>`<div class="s">${esc(u.product)} ${esc(u.variant||u.name||'')}</div>`).join('')}</div>`;
+  let body='';
+  if(sup){
+    for(const blok of ['1','2','3']){
+      body+=`<h2 style="margin-top:12px">Blok ${lab}${blok}</h2><div class="drawers">`+[1,2,3,4,5,6,7,8].map(c=>{
+        const r=rows.find(x=>x.blok===blok&&x.cislo===String(c));
+        return r?tile(r):`<div class="tile empty"><div class="t">${blok}-${c}</div><div class="s">nic nezapsáno</div></div>`;}).join('')+`</div>`;
+    }
+  }else{
+    const pol=[...new Set(['E','D','C','B','A',...rows.map(r=>r.police)])].filter(Boolean).sort().reverse();
+    body=pol.map(p=>{const rs=rows.filter(r=>r.police===p);
+      return `<div class="shelf"><div class="lbl">${p}</div><div class="tiles">${rs.map(tile).join('')||'<span class="mut">nic nezapsáno</span>'}</div></div>`}).join('');
+    const bez=rows.filter(r=>!r.police); if(bez.length) body+=`<div class="shelf"><div class="lbl">?</div><div class="tiles">${bez.map(tile).join('')}</div></div>`;
+  }
+  $('#view').innerHTML=`<button class="btn small sec" onclick="go('mapa',{patro:'${patro}'})">‹ Zpět na mapu</button>
+    <div class="card" style="margin-top:10px">${sup?'<div class="mut">Každý šuplík cca 15 × 10 × 20 cm. Kód šuplíku např. '+patro+'-'+lab+'1-1.</div>':'<div class="mut">Police E nahoře (u stropu) až A dole (u země). Klikni na bednu pro obsah.</div>'}${body}</div>`;
+},
+
 async bedna(code){
   setTitle('Bedna '+code);
   const b=await api('api/box?code='+encodeURIComponent(code));
-  $('#view').innerHTML=boxCard(b,false)+(b.kind==='nezarazena'?`<div class="grid"><button class="btn sec" onclick="go('prijem',{box:'${esc(b.code)}'})">Doplnit zboží</button><button class="btn" onclick="go('zarazeni',{box:'${esc(b.code)}'})">Zařadit</button></div>`:'');
+  $('#view').innerHTML=(window.lastRegal&&!b.code.startsWith('N-')?`<button class="btn small sec" style="margin-bottom:10px" onclick="go('regal',window.lastRegal)">‹ Zpět na regál</button>`:'')+boxCard(b,false)+(b.kind==='nezarazena'?`<div class="grid"><button class="btn sec" onclick="go('prijem',{box:'${esc(b.code)}'})">Doplnit zboží</button><button class="btn" onclick="go('zarazeni',{box:'${esc(b.code)}'})">Zařadit</button></div>`:'');
 },
 
 async zbozi(code){
@@ -386,7 +457,7 @@ function boxCard(b,withQty){
   const z=b.zaplneni;
   return `<div class="card"><div style="display:flex;align-items:baseline;gap:10px"><div class="big">${esc(b.code)}</div><span class="pill">${{nezarazena:'nezařazené',bedna:'bedna',police:'police'}[b.kind]||b.kind}</span></div>
    <div class="mut">${fmt(b.kusu)} ks · ${b.items.length} položek${b.bez_rozmeru?` · ${b.bez_rozmeru} bez rozměrů`:''}</div>
-   ${b.created_by==='Shoptet'?`<div class="mut">📋 Obsah se bere ze Shoptetu (sklad Bedny nezařazené, pozice ${esc(b.code.replace(/^N-/,''))}). Ruční změny tady přepíše další načtení – opravuj v Shoptetu.</div>`:''}
+   ${b.created_by==='Shoptet'?`<div class="mut">📋 Obsah podle Shoptetu ${b.kind==='nezarazena'?`(sklad Bedny nezařazené, pozice ${esc(b.code.replace(/^N-/,''))})`:'(sklad Pozice 1/2)'} + nezapsané přesuny z aplikace.</div>`:''}
    ${z!=null?`<div class="bar"><i style="width:${Math.min(100,z)}%;background:${z>=75?'var(--warn)':'var(--ok)'}"></i></div><div class="mut">zaplnění ${z} %</div>`:''}
    ${b.varovani?`<div class="msg warn" style="margin-top:8px">⚠ ${esc(b.varovani)}</div>`:''}
    ${b.items.map(i=>`<div class="row">${th(i)}<div class="grow"><a href="#" onclick="event.preventDefault();go('zbozi','${esc(i.product)}')" style="color:inherit;text-decoration:none">${kc(i.product)}</a>${vr(i)}<div class="mut">${esc(i.name||'')}</div><div>${dimTxt(i)}</div></div>

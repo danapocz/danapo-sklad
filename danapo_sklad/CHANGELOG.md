@@ -1,3 +1,6 @@
+## 0.5.0
+- Nová karta Mapa skladu: patro → plánek s regály (barva = zaplnění) → regál po policích E–A s bednami → obsah bedny. Šuplíkové regály A–H po blocích 1–3 × 8 šuplíků.
+
 ## 0.4.5
 - Přesnější poznání dílů na vysavače (kategorie Vysavače › Příslušenství / díly, nebo „vysavač“ v názvu dílu); celé vysavače do B-2V nepatří.
 
