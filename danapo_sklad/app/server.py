@@ -105,6 +105,15 @@ if not CON.execute("SELECT 1 FROM meta WHERE k='user_bob'").fetchone():
     CON.execute("INSERT OR IGNORE INTO users(name,created) VALUES('Bob',datetime('now'))")
     CON.execute("INSERT INTO meta VALUES('user_bob','1')")
 CON.commit()
+import unicodedata
+
+
+def _nrm(t):
+    t = unicodedata.normalize("NFKD", (t or "").lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+CON.create_function("nrm", 1, _nrm, deterministic=True)
 CTX = threading.local()   # účet HA aktuálního požadavku (pro historii)
 if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
@@ -376,6 +385,14 @@ def ensure_box(code, user="Shoptet"):
                     (code, kind, size, "", now(), user))
 
 
+def unsorted_label(box):
+    """N-15 → „Bedna 15“ (tak se píše do pozice v Shoptetu), N-Velké → „Velké“, N-BEZ → ''."""
+    v = box[2:] if box.startswith("N-") else box
+    if box == "N-BEZ":
+        return ""
+    return f"Bedna {v}" if v.isdigit() else v
+
+
 def sync_contents():
     """Obsah všech beden a polic podle Shoptetu (sklady + pozice) plus přesuny z aplikace,
     které ještě nejsou zapsané do Shoptetu. Ručně založené bedny nezařazených (N-001…) se nemění."""
@@ -394,8 +411,9 @@ def sync_contents():
         if (p["st_p2"] or 0) > 0 and p["loc_p2"]:
             add(first_loc(p["loc_p2"]), p["code"], p["st_p2"])
     for r in q("SELECT src_box, dst_box, product, qty, kind FROM pending "
-               "WHERE done=0 AND COALESCE(kind,'presun') IN ('presun','prerazeni','odpis')"):
-        add(r["src_box"], r["product"], -r["qty"])
+               "WHERE done=0 AND COALESCE(kind,'presun') IN ('presun','prerazeni','odpis','naskladneni')"):
+        if r["kind"] != "naskladneni":
+            add(r["src_box"], r["product"], -r["qty"])
         if r["kind"] != "odpis":
             add(r["dst_box"], r["product"], r["qty"])
     manual = {r["code"] for r in q("SELECT code FROM boxes WHERE kind='nezarazena' AND created_by<>'Shoptet'")}
@@ -682,7 +700,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.7.7"
+    server_version = "SkladDANAPO/0.8.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -776,12 +794,21 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Zboží nenalezeno", 404)
                 p["kde"] = q("SELECT box, qty FROM box_items WHERE product=? AND qty>0", (code,))
                 p["navrhy"] = suggest(code)
+                p["varianty"] = q("SELECT code, variant, st_p1, st_p2, st_unsorted, loc_p1, loc_p2, loc_un FROM products "
+                                  "WHERE pair_code=? AND pair_code<>'' ORDER BY length(code), code", (p.get("pair_code") or "",))
+                p["admin"] = "https://www.danapo.cz/admin/produkty-detail/?id=" + code.split("/")[0] if code.split("/")[0].isdigit() and len(code.split("/")[0]) < 6 else ""
                 return self.send(p)
             if path == "/api/search":
-                t = "%" + qs.get("q", "").strip() + "%"
+                words = [w for w in _nrm(qs.get("q", "")).split() if w]
+                if not words:
+                    return self.send([])
+                where = " AND ".join(["nrm(COALESCE(code,'')||' '||COALESCE(name,'')||' '||COALESCE(variant,'')||' '||"
+                                      "COALESCE(ean,'')||' '||COALESCE(brand,'')) LIKE ?"] * len(words))
+                exact = qs.get("q", "").strip()
                 return self.send(q(
-                    "SELECT code,name,variant,img,st_unsorted,st_p1,loc_p1 FROM products "
-                    "WHERE code LIKE ? OR name LIKE ? OR ean LIKE ? OR variant LIKE ? ORDER BY st_unsorted DESC LIMIT 30", (t, t, t, t)))
+                    "SELECT code,name,variant,img,brand,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un FROM products "
+                    f"WHERE {where} ORDER BY (code=? OR ean=?) DESC, (COALESCE(st_p1,0)+COALESCE(st_p2,0)+COALESCE(st_unsorted,0))>0 DESC, "
+                    "length(code), code LIMIT 60", (*[f"%{w}%" for w in words], exact, exact)))
             if path in ("/api/mapa", "/api/regal"):
                 floor = qs.get("patro", "B-1").upper()          # např. B-1
                 rack = qs.get("regal", "").upper()
@@ -838,7 +865,7 @@ class H(BaseHTTPRequestHandler):
                 for p in q("SELECT code, name, variant, loc_p1, loc_p2, st_p1, st_p2 FROM products "
                            "WHERE (loc_p1<>'' AND loc_p1 IS NOT NULL) OR (loc_p2<>'' AND loc_p2 IS NOT NULL)"):
                     for sk, loc, n in (("Pozice 1", p["loc_p1"], p["st_p1"]), ("Pozice 2", p["loc_p2"], p["st_p2"])):
-                        if loc and not first_loc(loc) and not je_doma(loc):
+                        if loc and not first_loc(loc) and not je_doma(loc) and not _nrm(loc).startswith("udelat"):
                             out.append({"code": p["code"], "name": p["name"], "variant": p["variant"],
                                         "sklad": sk, "pozice": loc, "kusu": n})
                 out.sort(key=lambda r: natkey(r["code"]))
@@ -942,7 +969,7 @@ class H(BaseHTTPRequestHandler):
                 from_stock = SKLAD_NEZARAZENE if sb["kind"] == "nezarazena" else SKLAD_P1
                 to_stock = SKLAD_NEZARAZENE if db_["kind"] == "nezarazena" else SKLAD_P1
                 kind = "prerazeni" if from_stock == to_stock == SKLAD_NEZARAZENE else "presun"
-                loc = ("" if dst == "N-BEZ" else dst[2:]) if db_["kind"] == "nezarazena" else dst
+                loc = unsorted_label(dst) if db_["kind"] == "nezarazena" else dst
                 ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                    (now(), user, prod, qty, from_stock, to_stock, loc, hid, kind, src, dst))
@@ -990,6 +1017,31 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/objednavky/nacist":
                 return self.send({"nacteno": sync_orders(full=True)})
 
+            if path == "/api/naskladnit":
+                code, qty = d["code"].strip(), float(d.get("qty") or 0)
+                if qty <= 0:
+                    return self.err("Zadej počet kusů")
+                if not product_row(code):
+                    return self.err("Zboží nenalezeno")
+                dst = norm_code(d.get("dst", ""))
+                if is_unsorted_target(dst):
+                    dst = unsorted_code(dst)
+                else:
+                    dst = dst.upper()
+                    if not (platna_pozice(dst) or je_doma(dst)):
+                        return self.err(f"„{dst}“ není platné místo. Piš B-1-4-D(5), Bedna 15, Velké nebo doma A-…")
+                with LOCK:
+                    ensure_box(dst, user)
+                    CON.commit()
+                b = q1("SELECT kind FROM boxes WHERE code=?", (dst,))
+                to_stock = SKLAD_NEZARAZENE if b and b["kind"] == "nezarazena" else SKLAD_P1
+                loc = unsorted_label(dst) if dst.startswith("N-") else dst
+                add_qty(dst, code, qty)
+                hid = log(user, "naskladneni", code, qty, "", dst, d.get("note", ""))
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (now(), user, code, qty, "", to_stock, loc, hid, "naskladneni", "", dst))
+                return self.send({"ok": True, "history_id": hid, "dst": dst, "sklad": to_stock})
+
             if path == "/api/product/dims":
                 code = d["code"].strip()
                 vals = {}
@@ -1018,13 +1070,19 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Tento zápis nejde vrátit")
                 if h["action"] == "prijem":
                     add_qty(h["dst"], h["product"], -h["qty"])
+                elif h["action"] == "naskladneni":
+                    pe = q1("SELECT done FROM pending WHERE history_id=?", (h["id"],))
+                    if pe and pe["done"]:
+                        return self.err("Už je zapsané v Shoptetu – vrať ručně (odepiš kusy).")
+                    add_qty(h["dst"], h["product"], -h["qty"])
+                    ex("DELETE FROM pending WHERE history_id=?", (h["id"],))
                 elif h["action"] == "zarazeni":
                     add_qty(h["dst"], h["product"], -h["qty"])
                     add_qty(h["src"], h["product"], h["qty"])
                     p = q1("SELECT * FROM pending WHERE history_id=?", (h["id"],))
                     if p and p["done"]:
                         # už zapsáno do Shoptetu → je potřeba zpětný přesun
-                        loc = h["src"][2:] if h["src"].startswith("N-") and h["src"] != "N-BEZ" else ("" if h["src"] == "N-BEZ" else h["src"])
+                        loc = unsorted_label(h["src"]) if h["src"].startswith("N-") else h["src"]
                         ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
                            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                            (now(), user, h["product"], h["qty"], p["to_stock"], p["from_stock"], loc, h["id"],
