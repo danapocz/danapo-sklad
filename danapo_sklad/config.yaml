@@ -1,0 +1,26 @@
+name: Sklad DANAPO
+version: "0.1.0"
+slug: danapo_sklad
+description: Skladový systém DANAPO – bedny, pozice, příjem a zařazení zboží
+url: https://github.com/danapocz/danapo-sklad
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:warehouse
+panel_title: Sklad
+map:
+  - share:rw
+  - backup:rw
+options:
+  export_url: ""
+  objem_mala_bedna: "40x30x17"
+  objem_velka_bedna: "60x40x22"
+schema:
+  export_url: str?
+  objem_mala_bedna: str
+  objem_velka_bedna: str
