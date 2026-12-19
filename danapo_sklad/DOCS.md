@@ -9,5 +9,5 @@
 Štítky: bedna `BX:kód`, police `PL:kód`, zboží svůj kód (nebo EAN).
 
 ## Nastavení
-- `export_url` – CSV export produktů ze Shoptetu (sloupce code, name, ean, weight, width, height, depth, stock:…, stockLocation:…).
+- `export_url` – CSV nebo XLSX export produktů ze Shoptetu (sloupce code, name, ean, weight, width, height, depth, stock:…, stockLocation:…).
 - `objem_mala_bedna`, `objem_velka_bedna` – vnitřní rozměry beden v cm (š x h x v).

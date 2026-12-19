@@ -250,8 +250,8 @@ async nastaveni(){
   const me=await api('api/me');
   $('#view').innerHTML=`<div class="card"><h2>Data ze Shoptetu</h2>
    <p>Načteno ${fmt(me.produktu)} kódů zboží. Poslední import: ${esc(me.last_import||'nikdy')}.</p>
-   <p class="mut">Nahraj export produktů ze Shoptetu (CSV). Potřebné sloupce: code, name, ean, weight, width, height, depth, stock:… a stockLocation:… (pozice). Prázdné hodnoty nic nemažou.</p>
-   <input type="file" id="f" accept=".csv"> <button class="btn small" onclick="upload()">Nahrát</button>
+   <p class="mut">Nahraj export produktů ze Shoptetu (CSV nebo XLSX). Potřebné sloupce: code, name, ean, weight, width, height, depth, stock:… a stockLocation:… (pozice). Prázdné hodnoty nic nemažou.</p>
+   <input type="file" id="f" accept=".csv,.xls,.xlsx"> <button class="btn small" onclick="upload()">Nahrát</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
    </div>`;
 }

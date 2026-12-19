@@ -134,17 +134,67 @@ def _num(v):
         return None
 
 
+def _xlsx_rows(raw: bytes):
+    """Přečte první list XLSX (jen standardní knihovna)."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    shared = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
+            shared.append("".join(t.text or "" for t in si.iter("{%s}t" % ns["m"])))
+    sheets = sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet"))
+    root = ET.fromstring(z.read(sheets[0]))
+
+    def colidx(ref):
+        n = 0
+        for ch in ref:
+            if ch.isalpha():
+                n = n * 26 + (ord(ch.upper()) - 64)
+            else:
+                break
+        return n - 1
+
+    for row in root.iter("{%s}row" % ns["m"]):
+        vals = {}
+        for c in row.findall("m:c", ns):
+            t = c.get("t")
+            if t == "inlineStr":
+                v = "".join(x.text or "" for x in c.iter("{%s}t" % ns["m"]))
+            else:
+                ve = c.find("m:v", ns)
+                v = ve.text if ve is not None else ""
+                if t == "s" and v != "":
+                    v = shared[int(v)]
+                elif t in (None, "n") and v:
+                    try:
+                        f = float(v)
+                        v = str(int(f)) if f.is_integer() else str(f)
+                    except ValueError:
+                        pass
+            vals[colidx(c.get("r") or "A")] = v or ""
+        if vals:
+            yield [vals.get(i, "") for i in range(max(vals) + 1)]
+
+
 def import_csv(raw: bytes):
-    for enc in ("utf-8-sig", "cp1250"):
-        try:
-            text = raw.decode(enc)
-            break
-        except UnicodeDecodeError:
-            continue
-    first = text.split("\n", 1)[0]
-    delim = ";" if first.count(";") >= first.count(",") else ","
-    rd = csv.DictReader(io.StringIO(text, newline=""), delimiter=delim)
-    cols = rd.fieldnames or []
+    """Import exportu produktů ze Shoptetu – CSV i XLSX."""
+    if raw[:2] == b"PK":
+        it = _xlsx_rows(raw)
+        cols = [c.strip() for c in next(it)]
+        rd = (dict(zip(cols, r)) for r in it)
+    else:
+        for enc in ("utf-8-sig", "cp1250"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        first = text.split("\n", 1)[0]
+        delim = ";" if first.count(";") >= first.count(",") else ","
+        rd = csv.DictReader(io.StringIO(text, newline=""), delimiter=delim)
+        cols = rd.fieldnames or []
     if "code" not in cols:
         raise ValueError("V souboru chybí sloupec code – je to export produktů ze Shoptetu?")
 
@@ -335,7 +385,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.1"
+    server_version = "SkladDANAPO/0.1.1"
 
     def log_message(self, fmt, *args):
         pass
