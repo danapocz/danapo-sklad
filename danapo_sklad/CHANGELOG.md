@@ -1,3 +1,6 @@
+## 0.17.4
+- Karta: hotové požadavky Clauda a zápisy jsou sbalené pod „Dřívější požadavky a zápisy“, vidět je jen rozpracovaný návrh.
+
 ## 0.17.3
 - Feed vazeb nikdy není prázdný (Shoptet prázdný feed nevaliduje) – bez změn obsahuje jeden produkt s vazbami přesně podle exportu.
 

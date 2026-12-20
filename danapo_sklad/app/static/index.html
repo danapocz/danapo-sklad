@@ -858,7 +858,8 @@ async function aiOdeslat(code){ try{ await api('api/ai/upravit',{code,zadani:$('
 async function aiNacti(code){
   const box=$('#aiinner'); if(!box) return; let rows; try{ rows=await api('api/ai?code='+encodeURIComponent(code)); }catch(e){ return; }
   let ceka=false;
-  box.innerHTML=rows.map(r=>{ const id=r.id.replace(/[^\w]/g,'');
+  const aktivni=r=>!r.vysledek||(r.zapis_id&&!r.zapis_vysledek)||(!r.zapis_id&&!r.vysledek.chyba&&!r.vysledek.rucne);
+  const karticka=r=>{ const id=r.id.replace(/[^\w]/g,'');
     let h=`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px"><div class="mut">${esc(r.ts)} · ${esc(r.user)} · „${esc(r.zadani)}“</div>`;
     if(!r.vysledek){ ceka=true; return h+`<div>⏳ Claude zpracovává…</div></div>`; }
     const v=r.vysledek; if(v.chyba) return h+`<div style="color:var(--bad)">Chyba: ${esc(v.chyba)}</div><div class="mut">${esc(v.poznamky||'')}</div></div>`;
@@ -893,7 +894,9 @@ async function aiNacti(code){
       ${v.poznamky?`<div class="mut" style="margin-top:6px">Poznámky: ${esc(v.poznamky)}</div>`:''}
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ok" onclick="aiSchvalit('${esc(r.id)}','${id}','${esc(code)}')">✔ Schválit vybrané a zapsat do Shoptetu</button>
       <button class="btn sec" onclick="api('api/ai/zahodit',{id:'${esc(r.id)}'}).then(()=>aiNacti('${esc(code)}'))">Zahodit návrh</button></div></div>`;
-    return h; }).join('')||'';
+    return h; };
+  const akt=rows.filter(aktivni), stare=rows.filter(r=>!aktivni(r));
+  box.innerHTML=akt.map(karticka).join('')+(stare.length?`<details style="margin-top:8px"><summary class="mut">Dřívější požadavky a zápisy (${stare.length})</summary>${stare.map(karticka).join('')}</details>`:'');
   if(ceka) setTimeout(()=>{ if(S.view==='karta'&&S.arg===code) aiNacti(code); },8000);
 }
 async function aiSchvalit(rid,id,code){
