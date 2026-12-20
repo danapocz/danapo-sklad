@@ -749,7 +749,8 @@ async ukol(id){
   const u=await api('api/ukol?id='+id); window._U=u;
   const cols=u.sloupce||[], vyp=cols.filter(c=>c.vypln);
   onScanHandler=async v=>{ const r=await api('api/scan?code='+encodeURIComponent(v)); const kod=r.code||v;
-    const tr=document.querySelector(`[data-p="${CSS.escape(kod)}"]`);
+    let tr=document.querySelector(`[data-p="${CSS.escape(kod)}"]`);
+    if(!tr&&window._U&&window._U.radky.some(x=>x.product===kod)){ window._ukSkryt=false; await go('ukol',id); tr=document.querySelector(`[data-p="${CSS.escape(kod)}"]`); }
     if(tr){ tr.scrollIntoView({block:'center'}); const i=tr.querySelector('input'); if(i) i.focus(); tr.style.outline='3px solid var(--pri)'; setTimeout(()=>tr.style.outline='',2500); return; }
     if(r.typ==='zbozi'&&confirm(`${kod} v úkolu není. Přidat ho jako nový řádek?`)){ await api('api/ukol/radek/novy',{ukol:id,product:kod}); return go('ukol',id); }
     throw new Error(`${kod} v tomto úkolu není.`); };
@@ -768,11 +769,16 @@ async ukol(id){
   if(u.radky.length||cols.length){
     const bunka=(r,c)=>c.vypln?`<input value="${esc(r.data[c.k]??'')}" onchange="ukPole(${r.id},'${esc(c.k)}',this)">`:esc(r.data[c.k]??'');
     const odkaz=r=>r.product?`<a href="#" onclick="event.preventDefault();go('karta','${esc(r.product)}')" class="code">${esc(r.product)}</a>${r.variant||r.nazev?`<div class="mut" style="font-size:12px">${esc(r.variant||r.nazev)}</div>`:''}`:'<span class="mut">–</span>';
-    if(!PC()) h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit</h3>${u.radky.map(r=>`<div class="ukkarta" data-p="${esc(r.product)}"><div style="display:flex;justify-content:space-between"><div>${odkaz(r)}</div><button class="cp" onclick="ukSmazRadek(${r.id},${id})">✕</button></div>
+    const vyplRadek=r=>vyp.some(c=>String(r.data[c.k]??'').trim());
+    const skryt=!!window._ukSkryt, nvyp=u.radky.filter(vyplRadek).length;
+    const prep=`<label style="display:inline-block;margin:0 0 6px;font-size:14px;cursor:pointer"><input type="checkbox" ${skryt?'checked':''} onchange="window._ukSkryt=this.checked;go('ukol',${id})"> Skrýt vyplněné řádky (${nvyp}/${u.radky.length} vyplněno)</label>`;
+    const zap=r=>r.data._sklad!=null?`<div class="mut" style="font-size:11px">sklad při zápisu ${fmt(r.data._sklad)} ks · ${esc(ukDatum((r.data._cas||'').slice(0,10)))}</div>`:'';
+    const viditelne=u.radky.filter(r=>!(skryt&&vyplRadek(r)));
+    if(!PC()) h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit</h3>${vyp.length?prep:''}${viditelne.map(r=>`<div class="ukkarta" data-p="${esc(r.product)}"><div style="display:flex;justify-content:space-between"><div>${odkaz(r)}${zap(r)}</div><button class="cp" onclick="ukSmazRadek(${r.id},${id})">✕</button></div>
        ${cols.map(c=>`<div class="${c.vypln?'vyp':''}" style="margin-top:4px"><label class="mut" style="font-size:12px">${esc(c.n)}</label><div>${bunka(r,c)}</div></div>`).join('')}</div>`).join('')}
      <div class="manual" style="margin-top:8px"><input id="ukadd" placeholder="Přidat řádek – kód zboží"><button class="btn small sec" onclick="ukPridej(${id})">➕</button></div></div>`;
-    else h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit ${vyp.length?'<span class="mut" style="font-weight:400">– žlutá pole se ukládají sama</span>':''}</h3><div style="overflow-x:auto"><table class="tbl uktbl"><tr><th>Zboží</th>${cols.map(c=>`<th${c.vypln?' class="vyp"':''}>${esc(c.n)}</th>`).join('')}<th></th></tr>
-     ${u.radky.map(r=>`<tr data-p="${esc(r.product)}"><td style="min-width:140px">${r.product?`<a href="#" onclick="event.preventDefault();go('karta','${esc(r.product)}')" class="code">${esc(r.product)}</a>${r.variant||r.nazev?`<div class="mut" style="font-size:12px">${esc(r.variant||r.nazev)}</div>`:''}`:'<span class="mut">–</span>'}</td>
+    else h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit ${vyp.length?'<span class="mut" style="font-weight:400">– žlutá pole se ukládají sama</span>':''}</h3>${vyp.length?prep:''}<div style="overflow-x:auto"><table class="tbl uktbl"><tr><th>Zboží</th>${cols.map(c=>`<th${c.vypln?' class="vyp"':''}>${esc(c.n)}</th>`).join('')}<th></th></tr>
+     ${viditelne.map(r=>`<tr data-p="${esc(r.product)}"><td style="min-width:140px">${odkaz(r)}${zap(r)}</td>
        ${cols.map(c=>c.vypln?`<td class="vyp"><input value="${esc(r.data[c.k]??'')}" onchange="ukPole(${r.id},'${esc(c.k)}',this)"></td>`:`<td style="font-size:14px">${esc(r.data[c.k]??'')}</td>`).join('')}
        <td><button class="cp" title="Odebrat řádek" onclick="ukSmazRadek(${r.id},${id})">✕</button></td></tr>`).join('')}</table></div>
      <div class="manual" style="margin-top:8px"><input id="ukadd" placeholder="Přidat řádek – kód zboží"><button class="btn small sec" onclick="ukPridej(${id})">➕ Přidat</button></div></div>`;

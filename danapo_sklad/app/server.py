@@ -787,7 +787,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.18.0"
+    server_version = "SkladDANAPO/0.18.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -2607,6 +2607,10 @@ def ukoly_post(h, path, d, user):
             return h.err("Řádek nenalezen")
         data = json.loads(r["data"] or "{}")
         data[d["k"]] = d.get("v", "")
+        p_ = product_row(r["product"]) if r["product"] else None
+        if p_:   # stav skladu v okamžiku zápisu – pozdější prodeje / naskladnění se pak dají odečíst
+            data["_sklad"] = sum((p_.get(c) or 0) for c in ("st_p1", "st_p2", "st_unsorted"))
+            data["_cas"] = now()
         ex("UPDATE ukoly_radky SET data=?, ts=?, user=? WHERE id=?", (json.dumps(data, ensure_ascii=False), now(), user, r["id"]))
         ex("UPDATE ukoly SET stav='rozpracovaný', upraveno=?, upravil=? WHERE id=? AND stav='otevřený'", (now(), user, r["ukol"]))
         ukoly_export()
