@@ -744,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.1"
+    server_version = "SkladDANAPO/0.14.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -1117,7 +1117,14 @@ class H(BaseHTTPRequestHandler):
                 hid = log(user, "presun_pozice", code, qty, src, dst, d.get("note", "oprava pozice"))
                 sb = q1("SELECT kind FROM boxes WHERE code=?", (src,)) or {"kind": ""}
                 db_ = q1("SELECT kind FROM boxes WHERE code=?", (dst,)) or {"kind": ""}
-                fs = SKLAD_NEZARAZENE if sb["kind"] == "nezarazena" else SKLAD_P1
+                pp = product_row(code) or {}
+                if sb["kind"] == "nezarazena":
+                    fs = SKLAD_NEZARAZENE
+                elif src and src in (first_loc(pp.get("loc_p2")), (pp.get("loc_p2") or "").strip().upper()) \
+                        and src not in (first_loc(pp.get("loc_p1")), (pp.get("loc_p1") or "").strip().upper()):
+                    fs = "Pozice 2"
+                else:
+                    fs = SKLAD_P1
                 ts_ = SKLAD_NEZARAZENE if db_["kind"] == "nezarazena" else SKLAD_P1
                 ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
                    " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -1198,10 +1205,10 @@ class H(BaseHTTPRequestHandler):
                     if not p:
                         continue
                     celkem = 0.0
-                    loc2 = first_loc(p.get("loc_p2"))
+                    loc2s = {first_loc(p.get("loc_p2")), (p.get("loc_p2") or "").strip().upper()} - {""}
                     for r in q("SELECT bi.box, bi.qty, b.kind FROM box_items bi JOIN boxes b ON b.code=bi.box "
                                "WHERE bi.product=? AND bi.qty>0 AND bi.box<>?", (code, dst)):
-                        fs = SKLAD_NEZARAZENE if r["kind"] == "nezarazena" else ("Pozice 2" if r["box"] == loc2 else SKLAD_P1)
+                        fs = SKLAD_NEZARAZENE if r["kind"] == "nezarazena" else ("Pozice 2" if r["box"] in loc2s else SKLAD_P1)
                         add_qty(r["box"], code, -r["qty"])
                         add_qty(dst, code, r["qty"])
                         hid = log(user, "presun_pozice", code, r["qty"], r["box"], dst, "hromadná změna pozice")
@@ -1793,6 +1800,12 @@ GIST_SOUBOR = "sklad_feed.xml"
 for _c in ("feed_id", "feed_err"):
     if _c not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
         CON.execute(f"ALTER TABLE pending ADD COLUMN {_c} " + ("INTEGER" if _c == "feed_id" else "TEXT"))
+for _r in CON.execute("SELECT pe.id, pe.src_box, p.loc_p1, p.loc_p2 FROM pending pe JOIN products p ON p.code=pe.product "
+                      "WHERE pe.done=0 AND pe.kind='presun' AND pe.from_stock=? AND COALESCE(pe.src_box,'')<>''", (SKLAD_P1,)).fetchall():
+    _l2 = {first_loc(_r[3]), (_r[3] or "").strip().upper()} - {""}
+    _l1 = {first_loc(_r[2]), (_r[2] or "").strip().upper()} - {""}
+    if _r[1] in _l2 and _r[1] not in _l1:
+        CON.execute("UPDATE pending SET from_stock='Pozice 2' WHERE id=?", (_r[0],))
 CON.execute("CREATE TABLE IF NOT EXISTS feedy(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, slot TEXT, overit_po TEXT, "
             "polozek INTEGER, ocekavano TEXT, overeno INTEGER DEFAULT 0, chyba TEXT)")
 CON.commit()

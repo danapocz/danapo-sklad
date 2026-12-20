@@ -1,3 +1,6 @@
+## 0.14.2
+- Oprava: Opravit pozici / hromadná změna z pozice skladu Pozice 2 (např. „udělat“) se zapisovala jako z Pozice 1. Opraveny i dříve zadané přesuny.
+
 ## 0.14.1
 - Boční tlačítko myši / zpět v prohlížeči vrací o krok v aplikaci.
 - Karta: zobrazí i sklady s 0 ks, které mají zapsanou pozici (např. P1 0 (A-1-E-9)).
