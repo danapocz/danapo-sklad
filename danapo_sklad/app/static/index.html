@@ -661,7 +661,7 @@ async shoptet(){
      ${fd.url?`<div style="margin-top:6px">Adresa pro Shoptet: <input style="width:100%" readonly value="${esc(fd.url)}" onclick="this.select()"></div>`:''}
      ${odl.length?`<div class="mut" style="margin-top:6px">Odloženo: ${odl.map(([k,v])=>esc(k)+' – '+esc(v)).join(' · ')}</div>`:''}
      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn small sec" href="api/feed.xml" target="_blank" style="text-decoration:none">👁 Náhled feedu</a>
-      <button class="btn small" onclick="if(confirm('Nahrát teď připravené změny (${fd.pripraveno})? Pak v Shoptetu za 5 minut spusť import ručně.'))api('api/feed/odeslat',{}).then(r=>{msg('Nahráno: '+r.polozek+' položek');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'))">📤 Nahrát teď</button></div>`}</div>`;
+      <button class="btn small" onclick="if(confirm('Nahrát teď připravené změny (${fd.pripraveno})? Shoptet si je stáhne v nejbližším naplánovaném čase (xx:24).'))api('api/feed/odeslat',{}).then(r=>{msg('Nahráno: '+r.polozek+' položek');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'))">📤 Nahrát teď</button></div>`}</div>`;
   const stavR=r=>r.feed_err?`<div style="color:var(--bad)">⚠ ${esc(r.feed_err)}</div><button class="btn small sec" onclick="api('api/feed/znovu',{ids:[${r.id}]}).then(()=>go('shoptet'))">↻ Poslat znovu</button>`:(r.feed_id?'<div class="mut">📤 odesláno, čeká na ověření</div>':'');
   $('#view').innerHTML=feedBox+`<div class="card"><p class="mut">Změny z aplikace, které je potřeba zapsat do Shoptetu. Přesuny a pozice jdou automaticky (po ověření zmizí samy). Ostatní (úpravy karet, nové karty) zatím zapisuje Claude nebo CSV.</p>
    <table class="tbl"><tr><th>Druh</th><th>Kód</th><th>Název</th><th>Co</th><th>Kdo</th><th></th></tr>

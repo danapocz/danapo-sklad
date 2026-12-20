@@ -1,3 +1,6 @@
+## 0.14.3
+- Časy přenosu podle Shoptetu (xx:24, 7:24–19:24). Ruční „Nahrát teď“ míří na nejbližší čas Shoptetu a znovu zahrne dosud neověřené položky.
+
 ## 0.14.2
 - Oprava: Opravit pozici / hromadná změna z pozice skladu Pozice 2 (např. „udělat“) se zapisovala jako z Pozice 1. Opraveny i dříve zadané přesuny.
 

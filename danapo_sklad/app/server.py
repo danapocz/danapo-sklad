@@ -744,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.2"
+    server_version = "SkladDANAPO/0.14.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -1795,7 +1795,8 @@ def tisk(tiskarna_id, zpl):
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
 FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat")
-FEED_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
+FEED_CASY = "07:24,08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
+_STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
 for _c in ("feed_id", "feed_err"):
     if _c not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
@@ -1819,7 +1820,10 @@ def _meta(k, v=None):
 
 def feed_casy():
     out = []
-    for t in (options().get("feed_casy") or FEED_CASY).replace(";", ",").split(","):
+    c = (options().get("feed_casy") or "").strip()
+    if not c or c == _STARE_CASY:
+        c = FEED_CASY   # Shoptet nabízí jen časy xx:24
+    for t in c.replace(";", ",").split(","):
         m = re.match(r"^\s*(\d{1,2})[:.](\d{2})\s*$", t)
         if m:
             out.append((int(m.group(1)), int(m.group(2))))
@@ -1950,6 +1954,11 @@ PRAZDNY_FEED = '<?xml version="1.0" encoding="utf-8"?>\n<SHOP>\n</SHOP>'
 
 def feed_odeslat(slot=None, rucne=False):
     """Sestaví feed se změnami a nahraje ho. slot = čas, kdy si ho Shoptet stáhne."""
+    if rucne:
+        feed_overit(vse=True)
+        ex("UPDATE pending SET feed_id=NULL WHERE done=0 AND feed_err IS NULL AND feed_id IN (SELECT id FROM feedy WHERE overeno=0)")
+        ex("DELETE FROM feedy WHERE overeno=0")
+        slot = dalsi_slot(datetime.now() + timedelta(minutes=5))
     polozky, odlozene = feed_stav()
     if not polozky:
         gist_nahraj(PRAZDNY_FEED)
@@ -1957,15 +1966,15 @@ def feed_odeslat(slot=None, rucne=False):
         return {"polozek": 0, "odlozene": odlozene}
     ts = now()
     slot_s = slot.strftime("%Y-%m-%d %H:%M:%S") if slot else ts
-    overit = ((slot or datetime.now()) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+    overit = ((slot or datetime.now()) + timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M:%S")
     gist_nahraj(feed_xml(polozky))
     fid = ex("INSERT INTO feedy(ts,slot,overit_po,polozek,ocekavano) VALUES(?,?,?,?,?)",
              (ts, slot_s, overit, len(polozky), json.dumps(polozky, ensure_ascii=False)))
     for it in polozky:
         for i in it["ids"]:
             ex("UPDATE pending SET feed_id=? WHERE id=?", (fid, i))
-    _meta("feed_posledni", f"{ts} – {len(polozky)} položek" + (" (ručně)" if rucne else ""))
-    konec = datetime.now() + timedelta(minutes=35) if (rucne or not slot) else slot + timedelta(minutes=25)
+    _meta("feed_posledni", f"{ts} – {len(polozky)} položek, Shoptet si je stáhne v {slot_s[11:16]}" + (" (ručně)" if rucne else ""))
+    konec = (slot or datetime.now()) + timedelta(minutes=45)
     _meta("feed_vyprazdnit", konec.strftime("%Y-%m-%d %H:%M:%S"))
     return {"polozek": len(polozky), "odlozene": odlozene, "feed_id": fid}
 
@@ -1974,11 +1983,11 @@ def _stejne(a, b):
     return re.sub(r"\s+", "", (a or "").upper()) == re.sub(r"\s+", "", (b or "").upper())
 
 
-def feed_overit():
+def feed_overit(vse=False):
     """Po načtení exportu: zapsal Shoptet, co jsme poslali? Ano → hotovo. Ne → chyba k ruční kontrole (neposílat znovu)."""
     li = _meta("last_import") or ""
     vysl = []
-    for f in q("SELECT * FROM feedy WHERE overeno=0 AND overit_po<=?", (li,)):
+    for f in q("SELECT * FROM feedy WHERE overeno=0" + ("" if vse else " AND overit_po<=?"), () if vse else (li,)):
         chyby = []
         for it in json.loads(f["ocekavano"]):
             p = product_row(it["code"]) or {}
@@ -1988,12 +1997,15 @@ def feed_overit():
             if ok_loc and abs(ma - ceka) < 0.01:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
+            elif vse:
+                continue   # ještě nezapsáno – pošle se znovu
             else:
                 chyby.append(it["code"])
                 for i in it["ids"]:
                     ex("UPDATE pending SET feed_err=? WHERE id=? AND done=0",
                        (f"Shoptet nezapsal (poslán {f['ts']}) – zkontroluj kartu a pak ✔ nebo ↻", i))
-        ex("UPDATE feedy SET overeno=1, chyba=? WHERE id=?", (", ".join(chyby) or None, f["id"]))
+        if not vse:
+            ex("UPDATE feedy SET overeno=1, chyba=? WHERE id=?", (", ".join(chyby) or None, f["id"]))
         vysl.append({"feed": f["id"], "chyby": chyby})
     return vysl
 
@@ -2008,6 +2020,11 @@ def feed_tik():
     if vypr and nyni.strftime("%Y-%m-%d %H:%M:%S") >= vypr:
         gist_nahraj(PRAZDNY_FEED)
         ex("DELETE FROM meta WHERE k='feed_vyprazdnit'")
+    # po stažení Shoptetem načíst export a ověřit zápis
+    for f in q("SELECT id, overit_po FROM feedy WHERE overeno=0"):
+        if nyni.strftime("%Y-%m-%d %H:%M:%S") >= f["overit_po"] and (_meta("last_import") or "") < f["overit_po"] and o.get("export_url"):
+            import_url()
+            break
     if not o.get("feed_auto"):
         return
     slot = dalsi_slot(nyni)
@@ -2016,11 +2033,6 @@ def feed_tik():
         if _meta("feed_slot") != key:
             _meta("feed_slot", key)
             feed_odeslat(slot)
-    # po stažení Shoptetem načíst export a ověřit zápis
-    for f in q("SELECT id, overit_po FROM feedy WHERE overeno=0"):
-        if nyni.strftime("%Y-%m-%d %H:%M:%S") >= f["overit_po"] and (_meta("last_import") or "") < f["overit_po"] and o.get("export_url"):
-            import_url()
-            break
 
 
 def background():
