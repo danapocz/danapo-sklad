@@ -328,6 +328,10 @@ def import_csv(raw: bytes):
             n += 1
         CON.execute("INSERT OR REPLACE INTO meta VALUES('last_import',?)", (ts,))
         CON.commit()
+    try:
+        feed_overit()
+    except Exception as e:  # noqa
+        print("Ověření feedu:", e)
     beden = sync_contents()
     return {"radku": n, "cas": ts, "sloupce_pozice": bool(c_l1), "bedny_nezarazene": beden}
 
@@ -740,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.13.0"
+    server_version = "SkladDANAPO/0.14.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -950,6 +954,18 @@ class H(BaseHTTPRequestHandler):
                     if r.get("kind") in ("presun", "prerazeni", "pozice", "naskladneni") and r.get("location") is not None:
                         r["location"] = loc_shoptet(r["product"], r["location"])
                 return self.send(rows)
+            if path == "/api/feed.xml":
+                pol, _ = feed_stav()
+                return self.send(None, ctype="application/xml; charset=utf-8", raw=feed_xml(pol).encode("utf-8"))
+            if path == "/api/feed":
+                pol, odl = feed_stav()
+                o = options()
+                sl = dalsi_slot()
+                return self.send({"token": bool(o.get("github_token")), "auto": bool(o.get("feed_auto")),
+                                  "url": _meta("gist_url") or "", "dalsi": sl.strftime("%H:%M") if sl and o.get("feed_auto") else "",
+                                  "posledni": _meta("feed_posledni") or "", "chyba": _meta("feed_chyba") or "",
+                                  "pripraveno": len(pol), "odlozene": odl,
+                                  "cekaji": q1("SELECT COUNT(*) n FROM pending WHERE done=0 AND feed_id IS NOT NULL AND feed_err IS NULL")["n"]})
             if path == "/api/pending.csv":
                 rows = q("SELECT * FROM pending WHERE done=0 ORDER BY id")
                 buf = io.StringIO()
@@ -1153,6 +1169,10 @@ class H(BaseHTTPRequestHandler):
                             fs, loc = SKLAD_P1, p.get("loc_p1") or ""
                         else:
                             fs, loc = SKLAD_NEZARAZENE, p.get("loc_un") or ""
+                        posl = q1("SELECT location FROM pending WHERE done=0 AND product=? AND to_stock=? AND location IS NOT NULL "
+                                  "AND COALESCE(data,'') NOT LIKE 'výstraha%' ORDER BY id DESC LIMIT 1", (code, fs))
+                        if posl:
+                            loc = posl["location"]
                         hid = log(user, "poznamka", code, 0, "", "", text or "(smazána)")
                         ex("DELETE FROM pending WHERE done=0 AND kind='pozice' AND product=? AND from_stock=?", (code, fs))
                         ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box,data)"
@@ -1425,6 +1445,14 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Tento typ zápisu nejde vrátit")
                 ex("UPDATE history SET undone=1 WHERE id=?", (h["id"],))
                 log(user, "vraceno", h["product"], h["qty"], h["dst"], h["src"], f"vrácen zápis #{h['id']}")
+                return self.send({"ok": True})
+
+            if path == "/api/feed/odeslat":
+                return self.send(feed_odeslat(rucne=True))
+            if path == "/api/feed/znovu":
+                ids = [int(i) for i in d.get("ids", [])]
+                for i in ids:
+                    ex("UPDATE pending SET feed_id=NULL, feed_err=NULL WHERE id=? AND done=0", (i,))
                 return self.send({"ok": True})
 
             if path == "/api/pending/done":
@@ -1755,6 +1783,233 @@ def tisk(tiskarna_id, zpl):
     return t
 
 
+
+# ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
+SKLAD_P2 = "Pozice 2"
+SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat")
+FEED_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
+GIST_SOUBOR = "sklad_feed.xml"
+for _c in ("feed_id", "feed_err"):
+    if _c not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
+        CON.execute(f"ALTER TABLE pending ADD COLUMN {_c} " + ("INTEGER" if _c == "feed_id" else "TEXT"))
+CON.execute("CREATE TABLE IF NOT EXISTS feedy(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, slot TEXT, overit_po TEXT, "
+            "polozek INTEGER, ocekavano TEXT, overeno INTEGER DEFAULT 0, chyba TEXT)")
+CON.commit()
+
+
+def _meta(k, v=None):
+    if v is None:
+        return (q1("SELECT v FROM meta WHERE k=?", (k,)) or {}).get("v")
+    ex("INSERT OR REPLACE INTO meta VALUES(?,?)", (k, str(v)))
+
+
+def feed_casy():
+    out = []
+    for t in (options().get("feed_casy") or FEED_CASY).replace(";", ",").split(","):
+        m = re.match(r"^\s*(\d{1,2})[:.](\d{2})\s*$", t)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2))))
+    return sorted(out)
+
+
+def dalsi_slot(od=None):
+    od = od or datetime.now()
+    for d in range(0, 3):
+        den = (od + timedelta(days=d)).replace(second=0, microsecond=0)
+        for h, m in feed_casy():
+            t = den.replace(hour=h, minute=m)
+            if t > od:
+                return t
+    return None
+
+
+def prodano_od(code, ts):
+    """Kolik kusů daného kódu přišlo v objednávkách od času ts (Shoptet je už odečetl)."""
+    n = 0.0
+    for o in q("SELECT items, status FROM orders WHERE date>=?", (ts,)):
+        if (o["status"] or "").lower().startswith("storn"):
+            continue
+        for it in json.loads(o["items"] or "[]"):
+            if it.get("kod") == code:
+                n += it.get("ks") or 0
+    return n
+
+
+def feed_stav():
+    """Cílový stav skladů a pozic pro produkty se změnami: export ze Shoptetu + nezapsané změny z aplikace.
+    Vrací (polozky, odlozene) – odložené jsou položky s čerstvou objednávkou nebo čekající na ověření."""
+    rows = q("SELECT * FROM pending WHERE done=0 AND feed_err IS NULL AND COALESCE(kind,'presun') IN (%s) ORDER BY id"
+             % ",".join("?" * len(FEED_DRUHY)), FEED_DRUHY)
+    li = _meta("last_import") or now()
+    hranice = (datetime.strptime(li, "%Y-%m-%d %H:%M:%S") - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    per, odlozene = {}, {}
+    for r in rows:
+        per.setdefault(r["product"], []).append(r)
+    polozky = []
+    for code, rr in per.items():
+        p = product_row(code)
+        if not p or not p.get("guid"):
+            odlozene[code] = "není na shopu (nová karta)"
+            continue
+        if any(r["feed_id"] for r in rr):
+            odlozene[code] = "čeká na ověření předchozího zápisu"
+            continue
+        if prodano_od(code, hranice) > 0:
+            odlozene[code] = "čerstvá objednávka – pojede příště"
+            continue
+        amt = {s: (p.get(a) or 0) for s, a, _ in SKLADY}
+        loc = {s: bez_kontroly(p.get(l) or "") for s, _, l in SKLADY}
+        ubylo, nastaveno = set(), set()
+        for r in rr:
+            qty = r["qty"] or 0
+            if r["from_stock"] in amt and qty:
+                amt[r["from_stock"]] -= qty
+                ubylo.add(r["from_stock"])
+            if r["to_stock"] in amt and qty:
+                amt[r["to_stock"]] += qty
+            if (r["data"] or "").startswith("výstraha"):
+                continue   # jen přidání/odebrání ⚠ KONTROLA – pozice se nemění
+            if r["kind"] in ("presun", "prerazeni", "naskladneni", "pozice") and r["to_stock"] in amt:
+                loc[r["to_stock"]] = bez_kontroly(r["location"] or "")
+                nastaveno.add(r["to_stock"])
+        for s in ubylo - nastaveno:
+            if amt[s] <= 0:
+                loc[s] = ""
+        loc_out = {s: (loc_shoptet(code, v) if s in (SKLAD_P1, SKLAD_NEZARAZENE) and (v or s == SKLAD_P1) else v)
+                   for s, v in loc.items()}
+        polozky.append({"code": code, "name": p.get("name") or "", "pair": p.get("pair_code") or "",
+                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr]})
+    return polozky, odlozene
+
+
+def _n(x):
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def feed_xml(polozky):
+    import xml.sax.saxutils as su
+    e = su.escape
+
+    def stock(it):
+        w = "".join(f"<WAREHOUSE><NAME>{e(s)}</NAME><VALUE>{_n(it['amt'][s])}</VALUE><LOCATION>{e(it['loc'][s])}</LOCATION></WAREHOUSE>"
+                    for s, _, _ in SKLADY)
+        return f"<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
+
+    out = ['<?xml version="1.0" encoding="utf-8"?>', "<SHOP>"]
+    skup = {}
+    for it in polozky:
+        skup.setdefault(it["pair"] or ("#" + it["code"]), []).append(it)
+    for k, its in skup.items():
+        if k.startswith("#"):
+            it = its[0]
+            out.append(f"<SHOPITEM><NAME>{e(it['name'])}</NAME><CODE>{e(it['code'])}</CODE>{stock(it)}</SHOPITEM>")
+        else:
+            v = "".join(f"<VARIANT><CODE>{e(it['code'])}</CODE>{stock(it)}</VARIANT>" for it in its)
+            out.append(f"<SHOPITEM><NAME>{e(its[0]['name'])}</NAME><VARIANTS>{v}</VARIANTS></SHOPITEM>")
+    out.append("</SHOP>")
+    return "\n".join(out)
+
+
+def gist_nahraj(obsah):
+    tok = (options().get("github_token") or "").strip()
+    if not tok:
+        raise ValueError("V nastavení doplňku chybí github_token.")
+    gid = _meta("gist_id")
+    body = {"files": {GIST_SOUBOR: {"content": obsah}}}
+    if gid:
+        url, method = f"https://api.github.com/gists/{gid}", "PATCH"
+    else:
+        url, method = "https://api.github.com/gists", "POST"
+        body.update(description="Sklad DANAPO – feed pro Shoptet (automatický import)", public=False)
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method=method, headers={
+        "Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json", "User-Agent": "sklad-danapo"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        d = json.loads(r.read())
+    if not gid:
+        _meta("gist_id", d["id"])
+        _meta("gist_url", f"https://gist.githubusercontent.com/{d['owner']['login']}/{d['id']}/raw/{GIST_SOUBOR}")
+    return _meta("gist_url")
+
+
+PRAZDNY_FEED = '<?xml version="1.0" encoding="utf-8"?>\n<SHOP>\n</SHOP>'
+
+
+def feed_odeslat(slot=None, rucne=False):
+    """Sestaví feed se změnami a nahraje ho. slot = čas, kdy si ho Shoptet stáhne."""
+    polozky, odlozene = feed_stav()
+    if not polozky:
+        gist_nahraj(PRAZDNY_FEED)
+        _meta("feed_posledni", now() + " – prázdný (nic nečeká)")
+        return {"polozek": 0, "odlozene": odlozene}
+    ts = now()
+    slot_s = slot.strftime("%Y-%m-%d %H:%M:%S") if slot else ts
+    overit = ((slot or datetime.now()) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+    gist_nahraj(feed_xml(polozky))
+    fid = ex("INSERT INTO feedy(ts,slot,overit_po,polozek,ocekavano) VALUES(?,?,?,?,?)",
+             (ts, slot_s, overit, len(polozky), json.dumps(polozky, ensure_ascii=False)))
+    for it in polozky:
+        for i in it["ids"]:
+            ex("UPDATE pending SET feed_id=? WHERE id=?", (fid, i))
+    _meta("feed_posledni", f"{ts} – {len(polozky)} položek" + (" (ručně)" if rucne else ""))
+    konec = datetime.now() + timedelta(minutes=35) if (rucne or not slot) else slot + timedelta(minutes=25)
+    _meta("feed_vyprazdnit", konec.strftime("%Y-%m-%d %H:%M:%S"))
+    return {"polozek": len(polozky), "odlozene": odlozene, "feed_id": fid}
+
+
+def _stejne(a, b):
+    return re.sub(r"\s+", "", (a or "").upper()) == re.sub(r"\s+", "", (b or "").upper())
+
+
+def feed_overit():
+    """Po načtení exportu: zapsal Shoptet, co jsme poslali? Ano → hotovo. Ne → chyba k ruční kontrole (neposílat znovu)."""
+    li = _meta("last_import") or ""
+    vysl = []
+    for f in q("SELECT * FROM feedy WHERE overeno=0 AND overit_po<=?", (li,)):
+        chyby = []
+        for it in json.loads(f["ocekavano"]):
+            p = product_row(it["code"]) or {}
+            ok_loc = all(_stejne(bez_kontroly(p.get(l) or ""), bez_kontroly(it["loc"][s])) for s, _, l in SKLADY)
+            ceka = sum(it["amt"].values()) - prodano_od(it["code"], f["ts"])
+            ma = sum((p.get(a) or 0) for _, a, _ in SKLADY)
+            if ok_loc and abs(ma - ceka) < 0.01:
+                for i in it["ids"]:
+                    ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
+            else:
+                chyby.append(it["code"])
+                for i in it["ids"]:
+                    ex("UPDATE pending SET feed_err=? WHERE id=? AND done=0",
+                       (f"Shoptet nezapsal (poslán {f['ts']}) – zkontroluj kartu a pak ✔ nebo ↻", i))
+        ex("UPDATE feedy SET overeno=1, chyba=? WHERE id=?", (", ".join(chyby) or None, f["id"]))
+        vysl.append({"feed": f["id"], "chyby": chyby})
+    return vysl
+
+
+def feed_tik():
+    """Volá se každou minutu z pozadí."""
+    o = options()
+    if not o.get("github_token"):
+        return
+    nyni = datetime.now()
+    vypr = _meta("feed_vyprazdnit")
+    if vypr and nyni.strftime("%Y-%m-%d %H:%M:%S") >= vypr:
+        gist_nahraj(PRAZDNY_FEED)
+        ex("DELETE FROM meta WHERE k='feed_vyprazdnit'")
+    if not o.get("feed_auto"):
+        return
+    slot = dalsi_slot(nyni)
+    if slot and timedelta(minutes=4) <= slot - nyni <= timedelta(minutes=9):
+        key = slot.strftime("%Y-%m-%d %H:%M")
+        if _meta("feed_slot") != key:
+            _meta("feed_slot", key)
+            feed_odeslat(slot)
+    # po stažení Shoptetem načíst export a ověřit zápis
+    for f in q("SELECT id, overit_po FROM feedy WHERE overeno=0"):
+        if nyni.strftime("%Y-%m-%d %H:%M:%S") >= f["overit_po"] and (_meta("last_import") or "") < f["overit_po"] and o.get("export_url"):
+            import_url()
+            break
+
+
 def background():
     last_backup = ""
     last_import = 0.0
@@ -1786,6 +2041,11 @@ def background():
                 import_url()
         except Exception as e:  # noqa
             print("Pozadí:", e)
+        try:
+            feed_tik()
+        except Exception as e:  # noqa
+            print("Feed:", e)
+            _meta("feed_chyba", f"{now()} {e}")
         time.sleep(60)
 
 

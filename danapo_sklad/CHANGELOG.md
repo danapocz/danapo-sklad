@@ -1,3 +1,8 @@
+## 0.14.0
+- Automatický zápis přesunů, pozic, naskladnění a ⚠ KONTROLA do Shoptetu: aplikace nahrává XML feed do tajného GitHub Gistu, Shoptet si ho stahuje automatickým importem (aktualizace „Množství a pozice na skladě“). Po dalším exportu aplikace zápis ověří a řádky sama odškrtne; nesedí-li, označí je k ruční kontrole.
+- Položky s čerstvou objednávkou se odkládají na další přenos.
+- Nastavení: github_token, feed_auto (zapnout až po vyzkoušení), feed_casy.
+
 ## 0.13.0
 - Poznámka pro balení u zboží (karta produktu, i pro všechny varianty naráz). Ve vychystávání se ukáže žlutě s ⚠️.
 - Do Shoptetu se k pozici zapíše výstraha „⚠ KONTROLA – pozice“ (při načtení ze Shoptetu se zase odstraní).
