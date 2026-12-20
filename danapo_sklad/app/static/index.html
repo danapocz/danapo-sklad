@@ -586,8 +586,8 @@ async karta(arg){
        <td><input class="t" value="${esc(v.ean||'')}" oninput="_F.varianty[${i}].ean=this.value"></td>
        <td><input class="n" value="${esc(v.ks||'')}" oninput="_F.varianty[${i}].ks=this.value"></td><td><b style="cursor:pointer" onclick="_F.varianty.splice(${i},1);go('karta',S.arg)">✕</b></td></tr>`).join('')}</table>
      <button class="btn small sec" onclick="_F.varianty.push({});go('karta',S.arg)">+ Přidat variantu</button></div>`; }
-  else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
-     ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
+  else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th></th><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
+     ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td>${th({img:v.img,product:v.code,name:(v.variant||'')+' '+(p.name||'')})}</td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
   // --- Claude: kontrola a úprava karty
   if(!novy){ h+=`<div class="sec2"><h3>🤖 Claude – kontrola a úprava karty</h3>
      <textarea id="aizad" rows="2" style="width:100%;font-size:16px" placeholder="např. Zkontroluj tuto kartu, je to kabel pro záložní zdroje APC, zaktualizuj"></textarea>
@@ -608,8 +608,8 @@ async karta(arg){
     const ks=v=>Math.max(0,(v.st_p1||0)+(v.st_p2||0)+(v.st_unsorted||0));
     const poz=v=>[...new Set([...(v.kde||[]).map(k=>k.box),(v.loc_p1||''),(v.loc_p2||''),v.loc_un||''].filter(Boolean))].join(', ')||'<b style="color:var(--bad)">bez pozice</b>';
     h+=`<div class="sec2"><h3>Pozice a štítky – hromadně</h3>
-     <table class="tbl"><tr><th><input type="checkbox" onchange="document.querySelectorAll('.hv').forEach(c=>c.checked=this.checked)" title="vybrat vše"></th><th>Kód</th><th>Varianta</th><th>ks</th><th>Kde je teď</th></tr>
-     ${vv.map(v=>`<tr><td><input type="checkbox" class="hv" value="${esc(v.code)}" data-ks="${ks(v)}" ${vv.length===1||v.code===code?'checked':''}></td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${fmt(ks(v))}</td><td class="mut">${poz(v)}</td></tr>`).join('')}</table>
+     <table class="tbl"><tr><th><input type="checkbox" onchange="document.querySelectorAll('.hv').forEach(c=>c.checked=this.checked)" title="vybrat vše"></th><th></th><th>Kód</th><th>Varianta</th><th>ks</th><th>Kde je teď</th></tr>
+     ${vv.map(v=>`<tr><td><input type="checkbox" class="hv" value="${esc(v.code)}" data-ks="${ks(v)}" ${vv.length===1||v.code===code?'checked':''}></td><td>${th({img:v.img,product:v.code,name:(v.variant||'')+' '+(p.name||'')})}</td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${fmt(ks(v))}</td><td class="mut">${poz(v)}</td></tr>`).join('')}</table>
      <div class="manual" style="margin-top:8px"><input id="hdst" placeholder="nová pozice pro vybrané: B-2-6-A, B-1-4-D(5), Bedna 15, doma A-…"><button class="btn small ok" onclick="hromadnaPozice('${esc(code)}')">📍 Přesunout vybrané sem</button></div>
      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
        <button class="btn small" onclick="hromadnyTisk(false)">🖨 Štítky vybraných – 1 ks každé</button>

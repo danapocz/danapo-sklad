@@ -1,3 +1,6 @@
+## 0.15.1
+- Karta: náhled fotky u každé varianty (v tabulce variant i v hromadné tabulce), kliknutím zvětšení.
+
 ## 0.15.0
 - Karta: „🤖 Claude – kontrola a úprava karty“. Zadání odešle pomocníkovi, ten vrátí návrh (název, krátký popis, popis, EAN, kód výrobce, rozměry, váha, meta), David porovná, upraví a schválí; schválené pole zapíše pomocník do Shoptetu (MCP). Cena a kategorie jen jako návrh.
 - Pomocník: nové typy požadavků „upravit“ a „zapsat“.
