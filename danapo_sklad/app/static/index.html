@@ -99,6 +99,10 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
  body.pc .cols3{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
 }
 @media print{header,nav,.scan,#msg,.noprint{display:none!important} body.pc{display:block} .card{border:0;padding:0} .tbl input{border:0}}
+.inl{border:1px solid transparent;background:transparent;font:inherit;color:inherit;width:100%;padding:4px 6px;border-radius:6px;box-sizing:border-box}
+.inl:hover{border-color:var(--line);background:#fff}.inl:focus{border-color:var(--pri);background:#fff;outline:none}
+.inl.chg{background:#fff6d6;border-color:#e0a800}
+#zmbar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#1f2937;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
 </style>
 </head>
 <body>
@@ -210,7 +214,8 @@ function logout(){ localStorage.removeItem('skladUser'); kdo(); }
 window._hist=[];
 window.addEventListener('popstate',()=>{ window._pop=true; zpet(); });
 function zpet(){ const h=window._hist; h.pop(); const t=h.pop(); if(t) go(t.view,t.arg); else go('home'); }
-function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch(); if(view!=='karta') window._editKarta=null;
+function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch();
+  if(zmPocet()&&!(view===S.view&&JSON.stringify(arg)===JSON.stringify(S.arg))){ if(!confirm('Máš neuložené změny na kartě. Zahodit je?')){ return; } window._ZM={}; zmBar(); } if(view!=='karta') window._editKarta=null;
   { const h=window._hist, last=h[h.length-1]; const same=last&&last.view===view&&JSON.stringify(last.arg)===JSON.stringify(arg);
     if(view==='home') window._hist=[{view,arg}]; else if(!same) h.push({view,arg}); if(h.length>30) h.shift();
     if(!same&&!window._pop){ try{ history.pushState({sklad:1},''); }catch(e){} } window._pop=false; }
@@ -539,7 +544,12 @@ async karta(arg){
   else { p=await api('api/karta?code='+encodeURIComponent(code)); window._F=null; }
   const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight};
   window._E=F; const nav=(window._navrh||{});
-  const fld=(lab,key,opt={})=>{ const v=F[key]; const nv=nav[key]?' navrh':'';
+  const inl=!novy, zv=(k)=>((window._ZM||{})[code]||{})[k];
+  const fld=(lab,key,opt={})=>{ const v=zv(key)!==undefined?zv(key):F[key]; const nv=nav[key]?' navrh':''; const ch=zv(key)!==undefined?' chg':'';
+    if(inl){ const on=`oninput="zm('${esc(code)}','${key}',this.value,this)" onchange="zm('${esc(code)}','${key}',this.value,this)"`;
+      if(opt.sel||key==='vat') return `<div class="f"><label>${lab}</label><select class="inl${ch}" ${on}>${(opt.sel||['0','21']).map(o=>`<option ${String(o)==String(v??'')?'selected':''}>${esc(o)}</option>`).join('')}${v!=null&&!(opt.sel||['0','21']).map(String).includes(String(v))?`<option selected>${esc(v)}</option>`:''}</select></div>`;
+      if(opt.area) return `<div class="f" style="grid-column:1/-1"><label>${lab}</label><textarea class="inl${ch}" rows="3" ${on}>${esc(v||'')}</textarea></div>`;
+      return `<div class="f"><label>${lab}${opt.unit?' ('+opt.unit+')':''}</label><input class="inl${ch}" ${opt.list?`list="${opt.list}"`:''} inputmode="${opt.num?'decimal':'text'}" value="${esc(cis(v))}" placeholder="–" ${on}></div>`; }
     if(!edit) return `<div class="f"><label>${lab}</label><div class="v">${opt.fmt?opt.fmt(v):(v!=null&&v!==''?esc(v):'<span class="mut">–</span>')}</div></div>`;
     if(opt.sel) return `<div class="f${nv}"><label>${lab}</label><select onchange="_E['${key}']=this.value">${opt.sel.map(o=>`<option ${o==v?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
     if(opt.area) return `<div class="f${nv}" style="grid-column:1/-1"><label>${lab}</label><textarea rows="3" oninput="_E['${key}']=this.value">${esc(v||'')}</textarea></div>`;
@@ -549,7 +559,7 @@ async karta(arg){
   const nove=novy?(window._fotkyNove||[]):(p.fotky_nove||[]);
   const stock=v=>[['P1',v.st_p1,v.loc_p1],['P2',v.st_p2,v.loc_p2],['Nezař.',v.st_unsorted,v.loc_un]].filter(x=>x[1]||x[2]).map(x=>`${x[0]} <b>${fmt(x[1])}</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'0 ks';
   const back=(window._hist.length>1)?`<button class="btn small sec" onclick="zpet()">‹ Zpět</button> `:'';
-  let h=`${back}${!novy&&!edit?`<button class="btn small sec" onclick="window._editKarta='${esc(code)}';go('karta','${esc(code)}')">✎ Upravit</button>`:''}
+  let h=`${back}${!novy?`<span class="mut">✎ Klikni na údaj a přepiš ho, pak dole „Uložit změny“.</span>`:''}
    <div class="card" style="margin-top:8px">`;
   // --- dohledání (nový)
   if(novy) h+=`<div class="sec2" style="border:0;margin:0;padding:0"><h3>Co přidáváš?</h3>
@@ -565,7 +575,7 @@ async karta(arg){
        ${nove.map(f=>`<span style="position:relative"><img src="api/foto/${esc(fkod)}/${esc(f)}" onclick="lb('api/foto/${esc(fkod)}/${esc(f)}','')">${edit?`<b style="position:absolute;top:2px;right:6px;cursor:pointer" onclick="smazFoto('${esc(fkod)}','${esc(f)}')">✕</b>`:''}</span>`).join('')}
        ${!imgs.length&&!nove.length?'<span class="th big none">📷</span>':''}</div>
      <div class="grow" style="min-width:260px">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
-       ${edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
+       ${inl?`<input class="inl${zv('name')!==undefined?' chg':''}" style="font-size:18px;font-weight:700" value="${esc(zv('name')??p.name??'')}" oninput="zm('${esc(code)}','name',this.value,this)">`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
        <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${esc(p.visible||'–')}</div></div>`:''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${edit?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block">📷 Přidat fotky<input type="file" accept="image/*" multiple capture="environment" style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')"></label></div>`:''}</div></div></div>`;
@@ -587,7 +597,7 @@ async karta(arg){
        <td><input class="n" value="${esc(v.ks||'')}" oninput="_F.varianty[${i}].ks=this.value"></td><td><b style="cursor:pointer" onclick="_F.varianty.splice(${i},1);go('karta',S.arg)">✕</b></td></tr>`).join('')}</table>
      <button class="btn small sec" onclick="_F.varianty.push({});go('karta',S.arg)">+ Přidat variantu</button></div>`; }
   else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th></th><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
-     ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td>${th({img:v.img,product:v.code,name:(v.variant||'')+' '+(p.name||'')})}</td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
+     ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td>${th({img:v.img,product:v.code,name:(v.variant||'')+' '+(p.name||'')})}</td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td onclick="event.stopPropagation()"><input class="inl${((window._ZM||{})[v.code]||{}).price!==undefined?' chg':''}" style="width:80px" inputmode="decimal" value="${esc(cis(((window._ZM||{})[v.code]||{}).price??v.price))}" oninput="zm('${esc(v.code)}','price',this.value,this)"></td><td onclick="event.stopPropagation()"><input class="inl${((window._ZM||{})[v.code]||{}).ean!==undefined?' chg':''}" style="width:130px" value="${esc(((window._ZM||{})[v.code]||{}).ean??v.ean??'')}" oninput="zm('${esc(v.code)}','ean',this.value,this)"></td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
   // --- Claude: kontrola a úprava karty
   if(!novy){ h+=`<div class="sec2"><h3>🤖 Claude – kontrola a úprava karty</h3>
      <textarea id="aizad" rows="2" style="width:100%;font-size:16px" placeholder="např. Zkontroluj tuto kartu, je to kabel pro záložní zdroje APC, zaktualizuj"></textarea>
@@ -947,6 +957,16 @@ async function ulozNovy(){
   try{ const r=await api('api/novy',{karta:F}); window._F=null; window._navrh=null; window._fotkyNove=[]; await go('karta',r.kody[0]);
     msg(`✔ Karta uložena: ${r.kody.map(k=>'<span class="code">'+esc(k)+'</span>').join(', ')} – čeká na založení na shopu („K zápisu do Shoptetu“). ${r.kody.map(k=>`<button class="btn small" onclick="tiskStitku('${esc(k)}',1)">🖨 ${esc(k)}</button>`).join(' ')}`);}catch(e){msg(esc(e.message),'bad')}
 }
+const cis=x=>x==null?'':String(x).replace(/^(-?\d+)\.0+$/,'$1');
+function zm(code,k,v,el){ const Z=window._ZM=window._ZM||{}; (Z[code]=Z[code]||{})[k]=v; if(el) el.classList.add('chg'); zmBar(); }
+function zmPocet(){ return Object.values(window._ZM||{}).reduce((a,o)=>a+Object.keys(o).length,0); }
+function zmBar(){ let b=$('#zmbar'); const n=zmPocet(); if(!n){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement('div'); b.id='zmbar'; document.body.appendChild(b); }
+  b.innerHTML=`<span>Neuložené změny: <b>${n}</b></span><button class="btn small sec" onclick="window._ZM={};zmBar();go(S.view,S.arg)">Zrušit</button><button class="btn small ok" onclick="ulozVse()">💾 Uložit změny</button>`; }
+async function ulozVse(){ const Z=window._ZM||{}; let ok=0, chyby=[];
+  for(const [code,pole] of Object.entries(Z)){ try{ await api('api/karta/uprava',{code,pole}); ok++; }catch(e){ if(!/Nic se nezměnilo/.test(e.message)) chyby.push(code+': '+e.message); } }
+  window._ZM={}; zmBar(); const y=window.scrollY; await go(S.view,S.arg); window.scrollTo(0,y);
+  msg(chyby.length?esc(chyby.join(' · ')):`✔ Uloženo (${ok}) – do Shoptetu se zapíše automaticky (ceny při přenosu, ostatní hned přes pomocníka).`, chyby.length?'bad':''); }
 async function ulozUpravu(code){
   try{ await api('api/karta/uprava',{code,pole:window._E}); window._editKarta=null; await go('karta',code); msg('✔ Změny uloženy – čekají na zápis do Shoptetu.'); }catch(e){msg(esc(e.message),'bad')}
 }
