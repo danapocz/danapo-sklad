@@ -629,8 +629,9 @@ async shoptet(){
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
     return `${fmt(r.qty)} ks · ${esc(r.from_stock)} → ${esc(r.to_stock)}: <span class="code">${esc(r.location||'(bez pozice)')}</span>`; };
   $('#view').innerHTML=`<div class="card"><p class="mut">Změny z aplikace, které je potřeba zapsat do Shoptetu. Zapisuje je Claude (napiš mu „zapiš přesuny ze skladu“). Po zápisu je označ jako zapsané.</p>
-   <table class="tbl"><tr><th>Druh</th><th>Kód</th><th>Název</th><th>Co</th><th>Kdo</th></tr>
-   ${rows.map(r=>`<tr><td>${druh(r)}</td><td style="white-space:nowrap">${kc(r.product)}</td><td>${esc(r.name||'')}</td><td>${co(r)}</td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td></tr>`).join('')||'<tr><td colspan=5 class="mut">Nic nečeká.</td></tr>'}</table>
+   <table class="tbl"><tr><th>Druh</th><th>Kód</th><th>Název</th><th>Co</th><th>Kdo</th><th></th></tr>
+   ${rows.map(r=>`<tr><td>${druh(r)}</td><td style="white-space:nowrap">${kc(r.product)}</td><td>${esc(r.name||'')}</td><td>${co(r)}</td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
+     <td><button class="btn small sec" title="označit jen tento řádek jako zapsaný" onclick="if(confirm('Tento řádek je zapsaný v Shoptetu?'))api('api/pending/done',{ids:[${r.id}]}).then(()=>go('shoptet'))">✔</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nic nečeká.</td></tr>'}</table>
    ${rows.length?`<div class="grid" style="margin-top:12px"><a class="btn sec" href="api/pending.csv" style="text-decoration:none">⬇ Stáhnout CSV</a>
    <button class="btn ok" onclick="if(confirm('Opravdu jsou všechny změny zapsané v Shoptetu?'))api('api/pending/done',{ids:[${rows.map(r=>r.id)}]}).then(()=>go('shoptet'))">✔ Vše zapsáno</button></div>`:''}</div>`;
 },

@@ -1,3 +1,6 @@
+## 0.10.3
+- K zápisu do Shoptetu: tlačítko ✔ u každého řádku (označit jako zapsaný jen jeden).
+
 ## 0.10.2
 - Stornované položky v objednávce (stav položky „Stornována“) se nechystají.
 
