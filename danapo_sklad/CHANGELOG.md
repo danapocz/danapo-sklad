@@ -1,3 +1,6 @@
+## 0.9.4
+- Vychystávání: zboží bez pozice ukazuje skutečný počet (Shoptet + kusy odečtené objednávkami), „bez zapsané pozice“ místo „nic“ a nápovědu, kde hledat.
+
 ## 0.9.3
 - Vychystávání: odkaz 📄 karta u každé položky (oprava počtů/pozice, zpět se vrátíš).
 - „skladem X → zbyde Y“ (po vychystání všech otevřených objednávek; upozorní na stejné zboží v jiné objednávce).

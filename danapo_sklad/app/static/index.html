@@ -703,7 +703,8 @@ function pickRow(it,obj,detail,domaRezim){
     if(domaRezim) stav+=`<div><button class="btn small ok" style="margin-top:6px" onclick="event.stopPropagation();vzato('${esc(obj)}',${it.idx},'${esc(dm.box)}',${need})">✔ ${({vyrobit:'Vyrobeno',sehnat:'Sehnáno'}[it.doma_typ]||'Vzato z '+esc(dm.box))}</button></div>`; }
   else if(domaRezim) stav=`<span class="mut">sklad B – ${it.plan.length?'čeká na kolegy ('+esc(it.plan[0].box)+')':'hledat'}</span>`;
   else if(!it.plan.length) stav=`<span class="pill bad">Bez pozice – hledat</span>
-      <div class="mut">Shoptet: ${(it.shoptet||[]).map(x=>`${esc(x.sklad)} ${fmt(x.ks)} ks${x.pozice?' ('+esc(x.pozice)+')':''}`).join(' · ')||'nic'}</div>
+      <div class="mut">Shoptet: ${(it.shoptet||[]).map(x=>`${esc(x.sklad)} ${fmt(x.ks)} ks${x.sklad==='Pozice 1'&&it.objednano?` (+${fmt(it.objednano)} v objednávkách)`:''} – ${x.pozice?'pozice „'+esc(x.pozice)+'“':'<b>bez zapsané pozice</b>'}`).join(' · ')||'nic'}</div>
+      <div class="mut">💡 Zboží bez pozice bývá ve skladu B, nejčastěji ve 2. patře. Až ho najdeš, napiš sem kde – pozice se zapíše do Shoptetu.</div>
       <div class="manual"><input id="nb_${obj}_${it.idx}" placeholder="kde jsem to našel (B-1-4-D(5), doma A-…)"><button class="btn small ok" onclick="vzato('${esc(obj)}',${it.idx},$('#nb_${obj}_${it.idx}').value,${need})">Vzato odtud</button></div>`;
   else { const p0=it.plan[0]; const all=it.mista.find(m=>m.box===p0.box); const vypr=all&&all.ks<=p0.ks;
     stav=`<div>Vezmi <b>${fmt(p0.ks)} ks</b> z <span class="code" style="font-size:18px">${esc(p0.box)}</span> ${vypr?'<span class="pill ok">vyprázdní bednu</span>':''}</div>

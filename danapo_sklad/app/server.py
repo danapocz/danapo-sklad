@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.9.3"
+    server_version = "SkladDANAPO/0.9.4"
 
     def log_message(self, fmt, *args):
         pass
@@ -1413,11 +1413,15 @@ def mista_zbozi(code, need, rez):
         zbyva -= t
     doma_mista = [{"box": (k[3:] if k.startswith("A2-") else k), "ks": v} for k, v in mista.items() if k.upper().startswith(("A-", "A2-"))]
     celkem = sum(v for k, v in mista.items() if v > 0 and (k.upper().startswith(("A-", "A2-", "B-")) or k.startswith("N-")))
+    # fyzicky skladem podle Shoptetu (i bez pozice) = součet skladů + kusy už odečtené objednávkami
+    shoptet_fyz = max(0.0, (p.get("st_p1") or 0) + (p.get("st_p2") or 0) + (p.get("st_unsorted") or 0) + rez.get(code, 0))
+    celkem = max(celkem, shoptet_fyz)
     return {"doma": doma, "doma_mista": doma_mista, "skladem": celkem, "mista": [{"box": k, "ks": v} for k, v in sorted(sklad_b.items(), key=lambda kv: natkey(kv[0]))],
             "plan": plan, "chybi": max(0, zbyva), "loc_shoptet": p.get("loc_p1") or "",
-            "shoptet": [{"sklad": n, "ks": k, "pozice": l} for n, k, l in (
+            "objednano": rez.get(code, 0),
+            "shoptet": [{"sklad": n, "ks": k or 0, "pozice": l} for n, k, l in (
                 ("Pozice 1", p.get("st_p1"), p.get("loc_p1")), ("Pozice 2", p.get("st_p2"), p.get("loc_p2")),
-                ("Bedny nezařazené", p.get("st_unsorted"), p.get("loc_un"))) if (k or 0) != 0 or l]}
+                ("Bedny nezařazené", p.get("st_unsorted"), p.get("loc_un"))) if (k or 0) != 0 or l or (n == "Pozice 1" and rez.get(code))]}
 
 
 def patro_mista(box):
