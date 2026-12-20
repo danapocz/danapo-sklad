@@ -1,3 +1,8 @@
+## 0.10.0
+- Vychystávání: „📍 Je jinde“ (vše je tam → přesun všech kusů + zápis pozice; jen tenhle kus → volitelně úkol přepočítat) a „❌ Není“ (vyprodáno jinak → po stornu vynulovat sklad v Shoptetu, aby se kus nevrátil).
+- Karta produktu: „📍 Opravit pozici“ (odkud, kam, kolik, úkol přepočítat).
+- Úkoly na úvodní stránce (zatím přepočty).
+
 ## 0.9.5
 - Vychystávání: kód položky je odkaz na kartu (místo zvláštního odkazu „karta“).
 

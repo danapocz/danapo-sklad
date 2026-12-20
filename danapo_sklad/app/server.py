@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.9.5"
+    server_version = "SkladDANAPO/0.10.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -881,6 +881,8 @@ class H(BaseHTTPRequestHandler):
                     with open(fn, encoding="utf-8") as f:
                         return self.send({"hotovo": True, "vysledek": json.load(f)})
                 return self.send({"hotovo": False, "ceka": os.path.isfile(os.path.join(SHARE, "pozadavky", rid + ".json"))})
+            if path == "/api/ukoly":
+                return self.send(q("SELECT * FROM ukoly WHERE done=0 ORDER BY id DESC"))
             if path == "/api/vychystani":
                 return self.send({"objednavky": vychystani_data(),
                                   "posledni": (q1("SELECT v FROM meta WHERE k='orders_last'") or {}).get("v"),
@@ -1045,6 +1047,63 @@ class H(BaseHTTPRequestHandler):
                        " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                        (now(), user, it["kod"], qty, odkud, SKLAD_P1, "", hid, "odpis", box, ""))
                 return self.send({"ok": True, "history_id": hid, "pick_id": pid})
+
+            if path == "/api/presun_pozice":
+                # oprava pozice: zboží neleží tam, kde se myslelo
+                code = d["code"].strip()
+                src = norm_code(d.get("src", ""))
+                dst = norm_code(d.get("dst", ""))
+                dst = unsorted_code(dst) if is_unsorted_target(dst) else dst.upper()
+                src = unsorted_code(src) if is_unsorted_target(src) else src.upper()
+                if not (platna_pozice(dst) or je_doma(dst) or dst.startswith("N-")):
+                    return self.err(f"„{dst}“ není platné místo. Piš B-1-4-D(5), Bedna 15, Velké nebo doma A-…")
+                if src == dst:
+                    return self.err("Odkud a kam je stejné místo")
+                have = (q1("SELECT qty FROM box_items WHERE box=? AND product=?", (src, code)) or {}).get("qty") or 0
+                qty = float(d.get("qty") or 0) or have or 1
+                with LOCK:
+                    ensure_box(dst, user)
+                    CON.commit()
+                if have:
+                    add_qty(src, code, -min(have, qty))
+                add_qty(dst, code, qty)
+                hid = log(user, "presun_pozice", code, qty, src, dst, d.get("note", "oprava pozice"))
+                sb = q1("SELECT kind FROM boxes WHERE code=?", (src,)) or {"kind": ""}
+                db_ = q1("SELECT kind FROM boxes WHERE code=?", (dst,)) or {"kind": ""}
+                fs = SKLAD_NEZARAZENE if sb["kind"] == "nezarazena" else SKLAD_P1
+                ts_ = SKLAD_NEZARAZENE if db_["kind"] == "nezarazena" else SKLAD_P1
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (now(), user, code, qty, fs, ts_, unsorted_label(dst) if dst.startswith("N-") else dst, hid,
+                    "presun" if fs == ts_ == SKLAD_P1 or fs != ts_ else "prerazeni", src, dst))
+                if d.get("prepocitat") and src:
+                    ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
+                       (now(), user, "prepocet", f"Přepočítat {src} – {code} tam nebyl(o)", src, code))
+                return self.send({"ok": True, "history_id": hid, "dst": dst})
+
+            if path == "/api/ukol":
+                ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
+                   (now(), user, d.get("typ", "jine"), d.get("text", ""), d.get("box", ""), d.get("product", "")))
+                return self.send({"ok": True})
+            if path == "/api/ukol/hotovo":
+                ex("UPDATE ukoly SET done=1, done_ts=?, done_user=? WHERE id=?", (now(), user, int(d["id"])))
+                return self.send({"ok": True})
+
+            if path == "/api/nenalezeno":
+                # zboží už není (prodáno jinak) → položka „chybí“, po stornu vynulovat sklad v Shoptetu
+                oc, idx = d["order"], int(d["idx"])
+                o = q1("SELECT * FROM orders WHERE code=?", (oc,))
+                if not o:
+                    return self.err("Objednávka nenalezena")
+                it = json.loads(o["items"])[idx]
+                qty = float(d.get("qty") or it["ks"])
+                hid = log(user, "nenalezeno", it["kod"], qty, "", "obj. " + oc, d.get("note", "není skladem – vyprodáno jinak"))
+                pid = ex("INSERT INTO picks(order_code,idx,product,qty,box,user,ts,history_id) VALUES(?,?,?,?,?,?,?,?)",
+                         (oc, idx, it["kod"], qty, "CHYBÍ", user, now(), hid))
+                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,data) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (now(), user, it["kod"], qty, SKLAD_P1, "", "", hid, "nulovat",
+                    json.dumps({"objednavka": oc, "order_id": o["order_id"], "ks": qty}, ensure_ascii=False)))
+                return self.send({"ok": True, "pick_id": pid})
 
             if path == "/api/vychystat/zpet":
                 pk = q1("SELECT * FROM picks WHERE id=? AND undone=0", (int(d["id"]),))
@@ -1278,6 +1337,8 @@ IGNOROVAT_OBJ = {"2588800952"}   # interní (návratové štítky)
 CON.executescript("""
 CREATE TABLE IF NOT EXISTS orders(code TEXT PRIMARY KEY, order_id TEXT, date TEXT, status TEXT, paid INTEGER,
   shipping TEXT, billing TEXT, items TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS ukoly(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, typ TEXT, text TEXT,
+  box TEXT, product TEXT, done INTEGER DEFAULT 0, done_ts TEXT, done_user TEXT);
 CREATE TABLE IF NOT EXISTS picks(id INTEGER PRIMARY KEY AUTOINCREMENT, order_code TEXT, idx INTEGER, product TEXT,
   qty REAL, box TEXT, user TEXT, ts TEXT, history_id INTEGER, undone INTEGER DEFAULT 0);
 """)
