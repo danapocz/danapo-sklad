@@ -1,3 +1,8 @@
+## 0.16.0
+- Návrh Clauda obsahuje všechny varianty (popisek, pořadí, EAN, kód výrobce, rozměry, váha, cena) a případný nový parametr variant – vše se schvaluje v aplikaci a zapíše bez ručního zásahu.
+- Ceny: zapisují se automatickým přenosem (feed, PRICE_VAT) – ze schváleného návrhu i z ruční úpravy ceny v aplikaci. V Shoptetu je třeba zaškrtnout „Cena“ v položkách aktualizace.
+- Ruční úprava karty v aplikaci (název, krátký popis, EAN, váha, rozměry) se zapíše do Shoptetu automaticky přes pomocníka.
+
 ## 0.15.2
 - Tisk štítku celé karty (kód bez lomítka, např. 62884) na kartě s variantami. Sken takového kódu otevře kartu.
 

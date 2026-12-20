@@ -747,7 +747,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.15.2"
+    server_version = "SkladDANAPO/0.16.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -1321,7 +1321,13 @@ class H(BaseHTTPRequestHandler):
                 if not r or not r.get("vysledek"):
                     return self.err("Návrh nenalezen")
                 zmeny = d.get("zmeny") or {}
+                ceny = zmeny.pop("ceny", None) or {}
+                for kc_, c_ in ceny.items():
+                    if c_ not in (None, "") and product_row(kc_):
+                        pridej_cenu(kc_, c_, user, "návrh Clauda")
                 if not zmeny:
+                    if ceny:
+                        return self.send({"ok": True, "jen_ceny": True})
                     return self.err("Nic není vybráno")
                 v = json.loads(r["vysledek"])
                 wid = r["id"] + "-z"
@@ -1356,6 +1362,21 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Nic se nezměnilo")
                 ex("UPDATE products SET " + ",".join(f"{k}=?" for k in zmeny) + " WHERE code=?", (*zmeny.values(), code))
                 hid = log(user, "uprava", code, 0, "", "", json.dumps(zmeny, ensure_ascii=False))
+                if "price" in zmeny and zmeny["price"] is not None and p.get("guid"):
+                    pridej_cenu(code, zmeny.pop("price"), user, "úprava v aplikaci")
+                auto = {UPRAVA_NA_ZAPIS[k]: v for k, v in zmeny.items() if k in UPRAVA_NA_ZAPIS and v not in (None, "")}
+                if any(k in zmeny for k in ("w", "h", "d")):
+                    pp = product_row(code) or {}
+                    auto["rozmery"] = {"w": pp.get("w"), "h": pp.get("h"), "d": pp.get("d")}
+                    for k in ("w", "h", "d"):
+                        zmeny.pop(k, None)
+                for k in UPRAVA_NA_ZAPIS:
+                    if k in zmeny and zmeny[k] not in (None, ""):
+                        zmeny.pop(k)
+                if auto and p.get("guid"):
+                    zapis_pozadavek(code, auto, user)
+                if not zmeny:
+                    return self.send(karta(code))
                 old = q1("SELECT id, data FROM pending WHERE done=0 AND kind='uprava' AND product=?", (code,))
                 if old:
                     data = json.loads(old["data"] or "{}")
@@ -1753,6 +1774,29 @@ PRVNI_KOD = 100001
 STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
 
 
+def pridej_cenu(code, cena, user, zdroj=""):
+    cena = float(str(cena).replace(",", ".").replace(" ", ""))
+    ex("DELETE FROM pending WHERE done=0 AND kind='cena' AND product=? AND feed_id IS NULL", (code,))
+    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+       (now(), user, code, 0, "", "", None, "cena", json.dumps({"cena": cena, "zdroj": zdroj}, ensure_ascii=False)))
+
+
+UPRAVA_NA_ZAPIS = {"name": "nazev", "short_desc": "kratky_popis", "ean": "ean", "weight": "vaha"}
+
+
+def zapis_pozadavek(code, zmeny, user, zadani="", pending_id=None):
+    """Pošle pomocníkovi požadavek „zapsat“ (Shoptet MCP) a založí záznam v tabulce ai."""
+    p = product_row(code) or {}
+    rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "z" + re.sub(r"[^\w]", "", code)[:12]
+    req = {"id": rid, "typ": "zapsat", "kod": code, "guid": p.get("guid"), "zmeny": zmeny, "kdo": user, "cas": now()}
+    with open(os.path.join(SHARE, "pozadavky", rid + ".json"), "w", encoding="utf-8") as f:
+        json.dump(req, f, ensure_ascii=False, indent=1)
+    ex("INSERT INTO ai(id,code,ts,user,zadani,vysledek,zapis_id,zapis) VALUES(?,?,?,?,?,?,?,?)",
+       (rid + "-a", code, now(), user, zadani or "ruční úprava karty", json.dumps({"rucne": True, "pending_id": pending_id}),
+        rid, json.dumps(zmeny, ensure_ascii=False)))
+    return rid
+
+
 def _vysledek(rid):
     fn = os.path.join(SHARE, "vysledky", rid + ".json")
     if os.path.isfile(fn):
@@ -1784,6 +1828,12 @@ def ai_seznam(code):
                         if isinstance(z.get("rozmery"), dict):
                             ex("UPDATE products SET w=?, h=?, d=? WHERE code=?",
                                (z["rozmery"].get("w"), z["rozmery"].get("h"), z["rozmery"].get("d"), r["code"]))
+                    try:
+                        vv = json.loads(r["vysledek"] or "{}")
+                        if vv.get("pending_id") and json.loads(v).get("ok"):
+                            ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), vv["pending_id"]))
+                    except Exception:
+                        pass
                 except Exception as e:  # noqa
                     print("AI zápis do aplikace:", e)
         for k in ("vysledek", "zapis", "zapis_vysledek"):
@@ -1889,7 +1939,7 @@ def tisk(tiskarna_id, zpl):
 # ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
-FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat")
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena")
 FEED_CASY = "07:24,08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
@@ -1979,7 +2029,14 @@ def feed_stav():
         amt = {s: (p.get(a) or 0) for s, a, _ in SKLADY}
         loc = {s: bez_kontroly(p.get(l) or "") for s, _, l in SKLADY}
         ubylo, nastaveno = set(), set()
+        cena = None
         for r in rr:
+            if r["kind"] == "cena":
+                try:
+                    cena = float(json.loads(r["data"] or "{}").get("cena"))
+                except Exception:
+                    pass
+                continue
             qty = r["qty"] or 0
             if r["from_stock"] in amt and qty:
                 amt[r["from_stock"]] -= qty
@@ -1997,7 +2054,7 @@ def feed_stav():
         loc_out = {s: (loc_shoptet(code, v) if s in (SKLAD_P1, SKLAD_NEZARAZENE) and (v or s == SKLAD_P1) else v)
                    for s, v in loc.items()}
         polozky.append({"code": code, "name": p.get("name") or "", "pair": p.get("pair_code") or "",
-                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr]})
+                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena})
     return polozky, odlozene
 
 
@@ -2012,7 +2069,8 @@ def feed_xml(polozky):
     def stock(it):
         w = "".join(f"<WAREHOUSE><NAME>{e(s)}</NAME><VALUE>{_n(it['amt'][s])}</VALUE><LOCATION>{e(it['loc'][s])}</LOCATION></WAREHOUSE>"
                     for s, _, _ in SKLADY)
-        return f"<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
+        cena = f"<PRICE_VAT>{_n(it['cena'])}</PRICE_VAT>" if it.get("cena") is not None else ""
+        return f"{cena}<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
 
     out = ['<?xml version="1.0" encoding="utf-8"?>', "<SHOP>"]
     skup = {}
@@ -2095,7 +2153,8 @@ def feed_overit(vse=False):
             ok_loc = all(_stejne(bez_kontroly(p.get(l) or ""), bez_kontroly(it["loc"][s])) for s, _, l in SKLADY)
             prod = prodano_od(it["code"], f["ts"])   # prodej Shoptet odečítá z Pozice 1
             ok_amt = all(abs((p.get(a) or 0) - (it["amt"][s] - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY)
-            if ok_loc and ok_amt:
+            ok_cena = it.get("cena") is None or abs((p.get("price") or 0) - it["cena"]) < 0.01
+            if ok_loc and ok_amt and ok_cena:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
             elif vse:

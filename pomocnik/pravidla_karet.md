@@ -50,6 +50,7 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
 3. Cenu jen navrhni (Baťa cena končící 9) a uveď nejlevnější novou cenu v ČR se zdrojem. Běžnou cenu nikdy.
 4. Neměň, co je správně. Co měníš, stručně zdůvodni v `zmeny`.
 5. `aktualni` = hodnoty, jak jsou teď v Shoptetu (přesně). `navrh` = kompletní nové hodnoty (i nezměněné pole zopakuj).
+6. **Varianty:** u karty s variantami vyplň `varianty` pro VŠECHNY varianty (aktuální a navržené hodnoty: popisek varianty, pořadí, EAN, kód výrobce, rozměry, váha, cena). Popisky jednotně „Typ – klíčový parametr“, pořadí logicky (valuePriority v rozsazích, např. 100–190, 200–290; příslušenství 900+). Když jsou popisky nesrozumitelné (1, 2, 3…), navrhni nový parametr v `parametr_varianty` (název parametru unikátní pro řadu, zobrazit „Varianta“); existující hodnoty parametru se upravit nedají. Když popisky měnit netřeba, `parametr_varianty` vynech a `popisek` nech stejný.
 
 ## Výstup UPRAVIT (vrať jen tento JSON)
 ```json
@@ -60,6 +61,11 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
   "navrh":    {"nazev": "…", "kratky_popis": "<p>…</p>", "popis_html": "…", "ean": "", "kod_vyrobce": "", "rozmery": {"w": 0, "h": 0, "d": 0}, "vaha": 0.2, "meta_title": "… | danapo.cz", "meta_description": "…"},
   "cena": {"aktualni": 179, "navrh": 199, "nova_min": 249, "zdroj": "Heureka – obchod"},
   "kategorie_navrh": ["nadřazená", "…", "nejkonkrétnější"],
+  "varianty": [
+    {"kod": "62884/1", "aktualni": {"popisek": "1", "ean": "", "kod_vyrobce": "", "rozmery": {"w": 0, "h": 0, "d": 0}, "vaha": 0.49, "cena": 30},
+                       "navrh":    {"popisek": "WN 69185 – 560 Ω, 2 W (drátový)", "poradi": 100, "ean": "", "kod_vyrobce": "WN 69185", "rozmery": {"w": 4, "h": 4, "d": 6.5}, "vaha": 0.06, "cena": 69}}
+  ],
+  "parametr_varianty": {"nazev": "Varianta potenciometru", "zobrazit": "Varianta"},
   "zmeny": ["co a proč, krátce"],
   "poznamky": "nejistoty, odhady (✎), zdroje"
 }
@@ -69,4 +75,7 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
 Dostaneš `guid`, `kod` a `zmeny` (jen pole, která David schválil). Zapiš PŘESNĚ tyto hodnoty, nic jiného neměň, texty nepřepisuj ani nezkracuj:
 - nazev → name, kratky_popis → shortDescription, popis_html → description, meta_title → metaTitle, meta_description → metaDescription
 - ean, kod_vyrobce (manufacturerCode), rozmery (width/height/depth v cm), vaha (weight v kg) → product_update `variants: [{code: kod, …}]`
+- `varianty` (seznam): pro každou variantu zapiš uvedená pole (ean, kod_vyrobce, rozmery, vaha) přes product_update variants.
+- `parametr_varianty` + `popisek`/`poradi` u variant: nejdřív variant_parameters_list – když parametr se stejným názvem existuje, použij ho a chybějící hodnoty přidej (variant_parameter_values_add), jinak ho založ (variant_parameter_create, displayName = zobrazit) s hodnotami a valuePriority = poradi. Pak každé variantě nastav parameters [{nameIndex: paramIndex, valueIndex: rawValue}] (rawValue nevymýšlej, nech ho vygenerovat Shoptet).
+- Ceny nezapisuj (jdou přes feed aplikace). Pole, které ve změnách chybí nebo je prázdné, NEMĚŇ (nikdy nemaž EAN ani jiné hodnoty).
 Pak product_detail ověř, že je zapsáno. Vrať jen JSON: `{"ok": true, "zapsano": ["nazev", …]}` nebo `{"ok": false, "chyba": "…"}`.

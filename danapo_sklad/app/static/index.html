@@ -653,10 +653,11 @@ async karta(arg){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const [rows,fd]=await Promise.all([api('api/pending'),api('api/feed')]);
-  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)'}[r.kind||'presun']||r.kind);
+  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',cena:'Změna ceny'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
     if(r.kind==='nova_karta'){const d=JSON.parse(r.data||'{}');return `<b>${esc(d.name||'')}</b> · kódy ${esc((d.kody||[]).join(', '))} · ${d.price?fmt(d.price)+' Kč':'cena?'}`;}
     if(r.kind==='uprava'){return esc(Object.entries(JSON.parse(r.data||'{}')).map(([k,v])=>k+': '+v).join(' · '));}
+    if(r.kind==='cena'){const d=JSON.parse(r.data||'{}');return `nová cena <b>${fmt(d.cena)} Kč</b> ${d.zdroj?'('+esc(d.zdroj)+')':''}`;}
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
     return `${fmt(r.qty)} ks · ${esc(r.from_stock)} → ${esc(r.to_stock)}: <span class="code">${esc(r.location||'(bez pozice)')}</span>`; };
   const odl=Object.entries(fd.odlozene||{});
@@ -839,7 +840,7 @@ async function aiNacti(code){
     let h=`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px"><div class="mut">${esc(r.ts)} · ${esc(r.user)} · „${esc(r.zadani)}“</div>`;
     if(!r.vysledek){ ceka=true; return h+`<div>⏳ Claude zpracovává…</div></div>`; }
     const v=r.vysledek; if(v.chyba) return h+`<div style="color:var(--bad)">Chyba: ${esc(v.chyba)}</div><div class="mut">${esc(v.poznamky||'')}</div></div>`;
-    const a=v.aktualni||{}, n=v.navrh||{};
+    const a=v.aktualni||{}, n=v.navrh||{}; (window._aiParam=window._aiParam||{})[id]=v.parametr_varianty||null;
     if(r.zapis_id){ if(!r.zapis_vysledek){ ceka=true; h+=`<div>⏳ Zapisuje se do Shoptetu: ${esc(Object.keys(r.zapis||{}).join(', '))}</div>`; }
       else if(r.zapis_vysledek.ok) h+=`<div class="pill ok">✔ Zapsáno do Shoptetu: ${esc((r.zapis_vysledek.zapsano||Object.keys(r.zapis||{})).join(', '))}</div>`;
       else h+=`<div style="color:var(--bad)">Zápis selhal: ${esc(r.zapis_vysledek.chyba||'')}</div>`;
@@ -854,6 +855,15 @@ async function aiNacti(code){
         :`<input id="ai_${id}_${k}" style="width:100%" value="${esc(nv)}">`;
       return `<tr style="${zm?'background:#fff8e1':''}"><td><input type="checkbox" class="aich_${id}" data-k="${k}" ${zm?'checked':''}></td><td><b>${l}</b>${zm?'<br><span class="pill warn">změna</span>':''}</td>
         <td style="max-width:280px"><div style="max-height:200px;overflow:auto;font-size:13px">${t==='h'?av:esc(av)||'<span class="mut">–</span>'}</div></td><td style="min-width:260px">${ed}</td></tr>`; }).join('')+`</table>
+      ${(v.varianty||[]).length?`<h4 style="margin:12px 0 4px">Varianty${v.parametr_varianty?` <span class="mut">– nový parametr „${esc(v.parametr_varianty.nazev)}“</span>`:''}</h4>
+       <div style="overflow-x:auto"><table class="tbl"><tr><th>údaje</th><th>Kód</th><th>Popisek varianty</th><th>Pořadí</th><th>EAN</th><th>Kód výrobce</th><th>Rozměry cm</th><th>Váha kg</th><th>cena</th><th>Cena Kč (teď → návrh)</th></tr>
+       ${v.varianty.map((x,i)=>{ const A=x.aktualni||{}, N=x.navrh||{}; const zm=['popisek','ean','kod_vyrobce','vaha'].some(k=>String(A[k]??'')!==String(N[k]??''))||aiR(A.rozmery)!==aiR(N.rozmery); const zc=String(A.cena??'')!==String(N.cena??'');
+         const inp=(k,val,w)=>`<input id="av_${id}_${i}_${k}" style="width:${w}px" value="${esc(val??'')}">`;
+         return `<tr style="${zm||zc?'background:#fff8e1':''}"><td><input type="checkbox" class="avch_${id}" data-i="${i}" ${zm?'checked':''}></td><td style="white-space:nowrap">${esc(x.kod)}</td>
+           <td>${inp('popisek',N.popisek,200)}<div class="mut">${esc(A.popisek??'')}</div></td><td>${inp('poradi',N.poradi,50)}</td><td>${inp('ean',N.ean,120)}</td><td>${inp('kod_vyrobce',N.kod_vyrobce,100)}</td>
+           <td>${inp('rozmery',aiR(N.rozmery),100)}<div class="mut">${esc(aiR(A.rozmery))}</div></td><td>${inp('vaha',N.vaha,55)}<div class="mut">${esc(A.vaha??'')}</div></td>
+           <td><input type="checkbox" class="acch_${id}" data-i="${i}" data-kod="${esc(x.kod)}" ${zc?'checked':''}></td><td>${fmt(A.cena)} → ${inp('cena',N.cena,60)}</td></tr>`; }).join('')}</table></div>
+       <div class="mut">Ceny se zapíšou automatickým přenosem (v Shoptetu musí být u importu zaškrtnutá „Cena“ v položkách aktualizace).</div>`:''}
       ${v.poznamky?`<div class="mut" style="margin-top:6px">Poznámky: ${esc(v.poznamky)}</div>`:''}
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ok" onclick="aiSchvalit('${esc(r.id)}','${id}','${esc(code)}')">✔ Schválit vybrané a zapsat do Shoptetu</button>
       <button class="btn sec" onclick="api('api/ai/zahodit',{id:'${esc(r.id)}'}).then(()=>aiNacti('${esc(code)}'))">Zahodit návrh</button></div></div>`;
@@ -865,8 +875,16 @@ async function aiSchvalit(rid,id,code){
     if(k==='rozmery'){ const p=v.split(/[×x*]/).map(x=>parseFloat(String(x).replace(',','.'))); v={w:p[0]||null,h:p[1]||null,d:p[2]||null}; }
     else if(k==='vaha'){ v=parseFloat(String(v).replace(',','.'))||null; }
     z[k]=v; });
+  const num=x=>{ const n=parseFloat(String(x).replace(',','.')); return isNaN(n)?null:n; };
+  const vv=[...document.querySelectorAll('.avch_'+id+':checked')].map(c=>{ const i=c.dataset.i, g=k=>{const el=$('#av_'+id+'_'+i+'_'+k);return el?el.value.trim():'';};
+    const rz=g('rozmery').split(/[×x*]/).map(num); const o={kod:c.closest('tr').children[1].textContent};
+    if(g('popisek')) o.popisek=g('popisek'); if(num(g('poradi'))!=null) o.poradi=num(g('poradi')); if(g('ean')) o.ean=g('ean'); if(g('kod_vyrobce')) o.kod_vyrobce=g('kod_vyrobce');
+    if(rz.length===3&&rz.every(x=>x!=null)) o.rozmery={w:rz[0],h:rz[1],d:rz[2]}; if(num(g('vaha'))!=null) o.vaha=num(g('vaha')); return o; });
+  if(vv.length){ z.varianty=vv; if(window._aiParam&&window._aiParam[id]) z.parametr_varianty=window._aiParam[id]; }
+  const ceny={}; document.querySelectorAll('.acch_'+id+':checked').forEach(c=>{ const el=$('#av_'+id+'_'+c.dataset.i+'_cena'); if(el&&el.value.trim()) ceny[c.dataset.kod]=el.value.trim(); });
+  if(Object.keys(ceny).length) z.ceny=ceny;
   if(!Object.keys(z).length) return msg('Nic není zaškrtnuté.','bad');
-  if(!confirm('Zapsat do Shoptetu: '+Object.keys(z).join(', ')+'?')) return;
+  if(!confirm('Zapsat do Shoptetu: '+Object.keys(z).map(k=>k==='varianty'?'varianty ('+vv.length+')':k==='ceny'?'ceny ('+Object.keys(ceny).length+')':k).join(', ')+'?')) return;
   try{ await api('api/ai/schvalit',{id:rid,zmeny:z}); msg('✔ Schváleno – zapisuje se do Shoptetu (cca 1–3 min).'); aiNacti(code);}catch(e){msg(esc(e.message),'bad')}
 }
 const vybrane=()=>[...document.querySelectorAll('.hv:checked')].map(c=>({code:c.value,ks:+c.dataset.ks||0}));
