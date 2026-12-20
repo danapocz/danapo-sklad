@@ -291,9 +291,9 @@ def import_csv(raw: bytes):
                 d=_num(r.get(c_d)) if c_d else None, weight=_num(r.get(c_wt)) if c_wt else None,
                 st_unsorted=_num(r.get(c_su)) if c_su else None,
                 st_p1=_num(r.get(c_p1)) if c_p1 else None, st_p2=_num(r.get(c_p2)) if c_p2 else None,
-                loc_p1=(r.get(c_l1) or "").strip() if c_l1 else None,
-                loc_p2=(r.get(c_l2) or "").strip() if c_l2 else None,
-                loc_un=(r.get(c_lu) or "").strip() if c_lu else None,
+                loc_p1=bez_kontroly((r.get(c_l1) or "").strip()) if c_l1 else None,
+                loc_p2=bez_kontroly((r.get(c_l2) or "").strip()) if c_l2 else None,
+                loc_un=bez_kontroly((r.get(c_lu) or "").strip()) if c_lu else None,
                 img=img or None,
                 variant=var or None,
                 brand=(r.get(c_brand) or "").strip() if c_brand else None,
@@ -369,6 +369,27 @@ def je_vysavac(p):
         # celý vysavač má název začínající „Vysavač …“ / „Robotický vysavač …“
         return not re.match(r"^(robotick\w*\s+|tyčov\w*\s+|ruční\s+|aku\w*\s+)?vysava", name)
     return False
+
+
+KONTROLA_RE = re.compile(r"(?i)^[^\w]*KONTROLA[\s–\-:,]*")
+KONTROLA_TXT = "⚠ KONTROLA"
+
+
+def bez_kontroly(loc):
+    """„⚠ KONTROLA – B-2-6-A“ (jak je v Shoptetu) → „B-2-6-A“."""
+    return KONTROLA_RE.sub("", loc or "").strip() if loc else loc
+
+
+def poznamka(code):
+    return (q1("SELECT text FROM poznamky WHERE code=?", (code,)) or {}).get("text") or ""
+
+
+def loc_shoptet(code, loc):
+    """Pozice pro zápis do Shoptetu – u zboží s poznámkou pro balení s výstrahou na začátku."""
+    loc = bez_kontroly(loc or "")
+    if not poznamka(code):
+        return loc
+    return f"{KONTROLA_TXT} – {loc}" if loc else KONTROLA_TXT
 
 
 def platna_pozice(code):
@@ -719,7 +740,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.12.0"
+    server_version = "SkladDANAPO/0.13.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -923,9 +944,12 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/history":
                 return self.send(q("SELECT * FROM history ORDER BY id DESC LIMIT 200"))
             if path == "/api/pending":
-                return self.send(q(
-                    "SELECT pe.*, p.name FROM pending pe LEFT JOIN products p ON p.code=pe.product "
-                    "WHERE pe.done=0 ORDER BY pe.id"))
+                rows = q("SELECT pe.*, p.name FROM pending pe LEFT JOIN products p ON p.code=pe.product "
+                         "WHERE pe.done=0 ORDER BY pe.id")
+                for r in rows:
+                    if r.get("kind") in ("presun", "prerazeni", "pozice", "naskladneni") and r.get("location") is not None:
+                        r["location"] = loc_shoptet(r["product"], r["location"])
+                return self.send(rows)
             if path == "/api/pending.csv":
                 rows = q("SELECT * FROM pending WHERE done=0 ORDER BY id")
                 buf = io.StringIO()
@@ -933,7 +957,7 @@ class H(BaseHTTPRequestHandler):
                 w.writerow(["id", "druh", "cas", "kdo", "code", "kusu", "ze_skladu", "do_skladu", "pozice", "udaje"])
                 for r in rows:
                     w.writerow([r["id"], r["kind"], r["ts"], r["user"], r["product"], r["qty"], r["from_stock"],
-                                r["to_stock"], r["location"], r["data"] or ""])
+                                r["to_stock"], loc_shoptet(r["product"], r["location"]) if r["kind"] in ("presun", "prerazeni", "pozice", "naskladneni") else r["location"], r["data"] or ""])
                 return self.send(None, ctype="text/csv; charset=utf-8",
                                  raw=buf.getvalue().encode("utf-8-sig"), filename="presuny_shoptet.csv")
             return self.err("Nenalezeno", 404)
@@ -1111,6 +1135,31 @@ class H(BaseHTTPRequestHandler):
                     return self.err(f"Tiskárna {t['nazev']} ({t['ip']}) neodpovídá: {e}")
                 log(user, "tisk", ",".join(k["code"] for k in kody if k.get("code")), sum(float(k.get("ks", 1)) for k in kody), "", t["nazev"], "")
                 return self.send({"ok": True, "tiskarna": t["nazev"]})
+            if path == "/api/poznamka":
+                text = (d.get("text") or "").strip()
+                kody = [c.strip() for c in d.get("kody", []) if c and c.strip()]
+                for code in kody:
+                    p = product_row(code)
+                    if not p:
+                        continue
+                    pred = poznamka(code)
+                    if text:
+                        ex("INSERT OR REPLACE INTO poznamky(code,text,user,ts) VALUES(?,?,?,?)", (code, text, user, now()))
+                    else:
+                        ex("DELETE FROM poznamky WHERE code=?", (code,))
+                    if bool(pred) != bool(text):
+                        # v Shoptetu přidat / odebrat „⚠ KONTROLA“ u pozice
+                        if p.get("loc_p1") or not p.get("loc_un"):
+                            fs, loc = SKLAD_P1, p.get("loc_p1") or ""
+                        else:
+                            fs, loc = SKLAD_NEZARAZENE, p.get("loc_un") or ""
+                        hid = log(user, "poznamka", code, 0, "", "", text or "(smazána)")
+                        ex("DELETE FROM pending WHERE done=0 AND kind='pozice' AND product=? AND from_stock=?", (code, fs))
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box,data)"
+                           " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (now(), user, code, 0, fs, fs, loc, hid, "pozice", "", "",
+                                                                "výstraha ⚠ KONTROLA " + ("přidat" if text else "odebrat")))
+                return self.send({"ok": True, "kody": kody})
+
             if path == "/api/hromadna_pozice":
                 # všechny kusy vybraných kódů → jedno nové místo (i zboží bez pozice / se špatnou pozicí)
                 dst = norm_code(d.get("dst", ""))
@@ -1411,6 +1460,7 @@ CREATE TABLE IF NOT EXISTS orders(code TEXT PRIMARY KEY, order_id TEXT, date TEX
   shipping TEXT, billing TEXT, items TEXT, updated TEXT);
 CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCREMENT, nazev TEXT, ip TEXT, port INTEGER DEFAULT 9100,
   dpi INTEGER DEFAULT 203, sirka_mm REAL DEFAULT 40, vyska_mm REAL DEFAULT 20);
+CREATE TABLE IF NOT EXISTS poznamky(code TEXT PRIMARY KEY, text TEXT, user TEXT, ts TEXT);
 CREATE TABLE IF NOT EXISTS ukoly(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, typ TEXT, text TEXT,
   box TEXT, product TEXT, done INTEGER DEFAULT 0, done_ts TEXT, done_user TEXT);
 CREATE TABLE IF NOT EXISTS picks(id INTEGER PRIMARY KEY AUTOINCREMENT, order_code TEXT, idx INTEGER, product TEXT,
@@ -1587,6 +1637,7 @@ def vychystani_data():
             it.update(idx=idx, img=p.get("img"), vychystano=vz, hotovo=vz >= it["ks"])
             it["picks"] = q("SELECT id, box, qty, user FROM picks WHERE order_code=? AND product=? AND undone=0", (o["code"], it["kod"]))
             it["varianta"] = it.get("varianta") or p.get("variant") or ""
+            it["poznamka"] = poznamka(it["kod"])
             m = mista_zbozi(it["kod"], max(0, it["ks"] - vz), rez)
             it.update(m)
             # doma: na pozici A je dost kusů / vyrábí se („udělat“) / prodává se do mínusu a sežene se (pozice A, nic skladem)
@@ -1650,6 +1701,7 @@ def karta(code):
         var = [p]
     for v in var:
         v["kde"] = q("SELECT box, qty FROM box_items WHERE product=? AND qty>0", (v["code"],))
+        v["poznamka"] = poznamka(v["code"])
         for k in ("images", "categories"):
             try:
                 v[k] = json.loads(v.get(k) or "[]")

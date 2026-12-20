@@ -1,3 +1,7 @@
+## 0.13.0
+- Poznámka pro balení u zboží (karta produktu, i pro všechny varianty naráz). Ve vychystávání se ukáže žlutě s ⚠️.
+- Do Shoptetu se k pozici zapíše výstraha „⚠ KONTROLA – pozice“ (při načtení ze Shoptetu se zase odstraní).
+
 ## 0.12.0
 - Karta produktu: „Pozice a štítky – hromadně“ – zaškrtnout varianty (nebo vše), přesunout všechny jejich kusy na novou pozici jedním krokem (i zboží bez pozice / se špatnou pozicí), vytisknout štítky vybraných (1 ks každé nebo podle počtu kusů).
 - Oprava: start na nové databázi (tabulka tiskáren).

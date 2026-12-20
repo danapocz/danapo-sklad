@@ -586,6 +586,15 @@ async karta(arg){
      <button class="btn small sec" onclick="_F.varianty.push({});go('karta',S.arg)">+ Přidat variantu</button></div>`; }
   else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
      ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
+  // --- poznámka pro balení
+  if(!novy){ const pz=p.poznamka||''; const vn=(p.varianty||[]).length;
+    h+=`<div class="sec2" style="${pz?'background:#fff6d6;border-radius:12px;padding:10px':''}"><h3>⚠️ Poznámka pro balení</h3>
+     <div class="mut">Co je potřeba udělat před odesláním (zkontrolovat kontakty, změřit, přiložit…). Ukáže se ve vychystávání, v Shoptetu bude u pozice „⚠ KONTROLA“.</div>
+     <textarea id="pozn" rows="2" style="width:100%;margin-top:6px;font-size:16px" placeholder="např. Před odesláním zkontrolovat kontakty">${esc(pz)}</textarea>
+     ${vn>1?`<label style="display:block;margin:4px 0"><input type="checkbox" id="pozn_vse"> pro všechny varianty karty (${vn})</label>`:''}
+     <button class="btn small ok" onclick="ulozPoznamku('${esc(code)}')">Uložit poznámku</button>
+     ${pz?`<button class="btn small sec" onclick="$('#pozn').value='';ulozPoznamku('${esc(code)}')">Smazat</button>`:''}
+     ${vn>1&&p.varianty.some(v=>v.poznamka)?`<div class="mut" style="margin-top:6px">S poznámkou: ${p.varianty.filter(v=>v.poznamka).map(v=>esc(v.code)).join(', ')}</div>`:''}</div>`; }
   // --- hromadně: pozice + štítky
   if(!novy){ const vv=(p.varianty&&p.varianty.length)?p.varianty:[p];
     const ks=v=>Math.max(0,(v.st_p1||0)+(v.st_p2||0)+(v.st_unsorted||0));
@@ -771,7 +780,7 @@ function pickRow(it,obj,detail,domaRezim){
           <button class="btn small sec" onclick="jeJinde('${esc(obj)}',${it.idx},'${esc(it.kod)}','${esc(p0.box)}',0,${need},false)">Jen tenhle kus</button></div></div>`; }
   return `<div class="row pickrow" id="pr_${obj}_${it.idx}" style="align-items:flex-start;${it.hotovo?'opacity:.45;background:#eceef1':''}">${th({img:it.img,product:it.kod,name:it.nazev})}<div class="grow">
     ${kl(it.kod)} · <b>${fmt(it.ks)} ks</b>${detail?'':` · obj. <a href="#" onclick="event.preventDefault();go('objednavka','${esc(obj)}')">${esc(obj)}</a>`}${it.nezapl?' <span class="pill bad">NEZAPLACENO</span>':''} ${it.hotovo?'':zb}
-    ${it.varianta?`<div class="var">▸ ${esc(it.varianta)}</div>`:''}<div class="mut">${esc(it.nazev)}</div><div style="margin-top:6px">${stav}</div></div></div>`;
+    ${it.varianta?`<div class="var">▸ ${esc(it.varianta)}</div>`:''}<div class="mut">${esc(it.nazev)}</div>${it.poznamka?`<div style="margin-top:6px;padding:8px 10px;background:#ffe9a8;border:2px solid #e0a800;border-radius:10px;font-weight:600">⚠️ ${esc(it.poznamka)}</div>`:''}<div style="margin-top:6px">${stav}</div></div></div>`;
 }
 async function vzato(obj,idx,box,qty){
   box=(box||'').trim(); if(!box) return msg('Vyplň místo.','bad');
@@ -791,6 +800,12 @@ async function neni(obj,idx,need){
   if(!confirm('Zboží už není (prodáno jinak)?\nPoložka se označí jako chybějící a po stornu objednávky se sklad v Shoptetu vynuluje, aby se kus nevrátil.')) return;
   try{ await api('api/nenalezeno',{order:obj,idx,qty:need}); const y=window.scrollY; await go(S.view,S.arg); window.scrollTo(0,y);
     msg('Označeno jako chybějící. Objednávku stornuj/uprav v Shoptetu – sklad vynuluji po stornu.','warn'); }catch(e){msg(esc(e.message),'bad')}
+}
+async function ulozPoznamku(code){
+  const vse=$('#pozn_vse')&&$('#pozn_vse').checked;
+  const kody=vse?[...document.querySelectorAll('.hv')].map(c=>c.value):[code];
+  try{ await api('api/poznamka',{kody,text:$('#pozn').value}); const y=window.scrollY; await go('karta',code); window.scrollTo(0,y);
+    msg($('#pozn').value?'✔ Poznámka uložena – „⚠ KONTROLA“ čeká na zápis do Shoptetu':'✔ Poznámka smazána'); }catch(e){msg(esc(e.message),'bad')}
 }
 const vybrane=()=>[...document.querySelectorAll('.hv:checked')].map(c=>({code:c.value,ks:+c.dataset.ks||0}));
 async function hromadnaPozice(code){
