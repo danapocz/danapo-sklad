@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.9.2"
+    server_version = "SkladDANAPO/0.9.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -1411,7 +1411,9 @@ def mista_zbozi(code, need, rez):
         t = min(v, zbyva)
         plan.append({"box": k, "ks": t})
         zbyva -= t
-    return {"doma": doma, "mista": [{"box": k, "ks": v} for k, v in sorted(sklad_b.items(), key=lambda kv: natkey(kv[0]))],
+    doma_mista = [{"box": (k[3:] if k.startswith("A2-") else k), "ks": v} for k, v in mista.items() if k.upper().startswith(("A-", "A2-"))]
+    celkem = sum(v for k, v in mista.items() if v > 0 and (k.upper().startswith(("A-", "A2-", "B-")) or k.startswith("N-")))
+    return {"doma": doma, "doma_mista": doma_mista, "skladem": celkem, "mista": [{"box": k, "ks": v} for k, v in sorted(sklad_b.items(), key=lambda kv: natkey(kv[0]))],
             "plan": plan, "chybi": max(0, zbyva), "loc_shoptet": p.get("loc_p1") or "",
             "shoptet": [{"sklad": n, "ks": k, "pozice": l} for n, k, l in (
                 ("Pozice 1", p.get("st_p1"), p.get("loc_p1")), ("Pozice 2", p.get("st_p2"), p.get("loc_p2")),
@@ -1428,6 +1430,12 @@ def patro_mista(box):
 def vychystani_data():
     oo = otevrene_objednavky()
     rez = rezervovano(oo)
+    # kolik kusů daného kódu ještě zbývá vychystat ve všech otevřených objednávkách
+    zbyva_celkem = {}
+    for o in oo:
+        for idx, it in enumerate(json.loads(o["items"])):
+            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))["n"]
+            zbyva_celkem[it["kod"]] = zbyva_celkem.get(it["kod"], 0) + max(0, it["ks"] - vz)
     out = []
     for o in oo:
         items = json.loads(o["items"])
@@ -1451,9 +1459,16 @@ def vychystani_data():
             else:
                 it["doma_typ"] = ""
             it["jen_doma"] = (not it["hotovo"]) and bool(it["doma_typ"])
+            it["zbyde"] = max(0.0, m["skladem"] - zbyva_celkem.get(it["kod"], 0))
+            it["jinde_obj"] = zbyva_celkem.get(it["kod"], 0) - max(0, it["ks"] - vz)
+            if it["doma_typ"] and not it["doma_mista"]:
+                lp = (p.get("loc_p1") or p.get("loc_p2") or "").strip()
+                it["doma_mista"] = [{"box": lp.upper() if lp else "DOMA", "ks": 0}]
             if it["hotovo"] or it["jen_doma"]:
                 hotovo += 1
         o["cela_doma"] = all(i["jen_doma"] or i["hotovo"] for i in items) and any(i["jen_doma"] for i in items)
+        o["ma_doma"] = any(i.get("doma_typ") or any((pk["box"] or "").upper().startswith("A") for pk in i["picks"]) for i in items)
+        o["doma_zbyva"] = sum(1 for i in items if i["jen_doma"])
         o.update(items=items, hotovo=hotovo, celkem=len(items),
                  admin=f"https://www.danapo.cz/admin/objednavky-detail/?id={o['order_id']}")
         out.append(o)

@@ -1,3 +1,8 @@
+## 0.9.3
+- Vychystávání: odkaz 📄 karta u každé položky (oprava počtů/pozice, zpět se vrátíš).
+- „skladem X → zbyde Y“ (po vychystání všech otevřených objednávek; upozorní na stejné zboží v jiné objednávce).
+- Nová záložka 🏠 Sklad A (doma): objednávky s položkami z domova, pozice, tlačítka Vzato / Vyrobeno / Sehnáno; položky ze skladu B pro přehled.
+
 ## 0.9.2
 - Odkaz do adminu otevírá kartu podle GUID (dřív podle kódu → mohla se otevřít jiná karta).
 - Šipka zpět vrací na předchozí obrazovku (i hledání s výsledky), ne na úvod.

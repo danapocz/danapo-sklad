@@ -406,6 +406,7 @@ async vychystani(arg){
   const head=`<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
      <button class="btn small ${rezim==='obj'?'':'sec'}" onclick="go('vychystani',{rezim:'obj'})">Po objednávkách</button>
      <button class="btn small ${rezim==='trasa'?'':'sec'}" onclick="go('vychystani',{rezim:'trasa'})">Hromadně po trase</button>
+     <button class="btn small ${rezim==='doma'?'':'sec'}" onclick="go('vychystani',{rezim:'doma'})">🏠 Sklad A (doma)</button>
      <span class="mut" style="margin-left:auto">${oo.filter(o=>!o.cela_doma).length} ve skladu (+${oo.filter(o=>o.cela_doma).length} doma) · obnoveno ${esc((d.posledni||'').slice(11,16))}</span>
      <button class="btn small sec" onclick="api('api/objednavky/nacist',{}).then(()=>go('vychystani'))">↻ Načíst teď</button></div>`;
   if(rezim==='obj'){
@@ -421,6 +422,17 @@ async vychystani(arg){
     const sklad=oo.filter(o=>!o.cela_doma), doma=oo.filter(o=>o.cela_doma);
     $('#view').innerHTML=head+(sklad.map(karta).join('')||'<div class="msg ok">Ve skladu nic k vychystání 👍</div>')+
       (doma.length?`<details class="card"><summary><b>🏠 Celé z domova (${doma.length})</b> <span class="mut">– doma, vyrobit nebo sehnat (David)</span></summary>${doma.map(karta).join('')}</details>`:'');
+    return;
+  }
+  if(rezim==='doma'){
+    const dd=oo.filter(o=>o.ma_doma).sort((a,b)=>(a.doma_zbyva===0)-(b.doma_zbyva===0)||a.date.localeCompare(b.date));
+    $('#view').innerHTML=head+`<div class="mut" style="margin:0 0 8px">Objednávky s položkami z domova (sklad A, vyrobit, sehnat). Položky ze skladu B jsou jen pro přehled.</div>`+
+      (dd.map(o=>{ const ok=o.hotovo>=o.celkem&&o.doma_zbyva===0;
+        return `<div class="card" style="${ok?'opacity:.5;background:#eceef1':''}"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <a href="#" class="code" style="font-size:18px" onclick="event.preventDefault();go('objednavka','${esc(o.code)}')">${esc(o.code)}</a><span class="pill">${esc(o.status)}</span>
+          ${nezapl(o)?'<span class="pill bad">NEZAPLACENO</span>':''}${o.doma_zbyva?`<span class="pill warn">doma zbývá ${o.doma_zbyva}</span>`:'<span class="pill ok">doma hotovo</span>'}
+          <span class="mut" style="margin-left:auto">${esc(o.date.slice(0,16))}</span></div><div class="mut">${esc(o.shipping)}</div>
+          ${o.items.map(it=>pickRow(it,o.code,true,true)).join('')}</div>`}).join('')||'<div class="msg ok">Doma nic nečeká 👍</div>');
     return;
   }
   // hromadně po trase
@@ -680,11 +692,16 @@ async function newUnsorted(){
 function renderUsers(us){ $('#users').innerHTML=us.map(u=>`<div class="row"><span class="grow">👤 ${esc(u)}</span><button class="btn small sec" onclick="if(confirm('Odebrat uživatele ${esc(u)}? Historie zůstane.'))api('api/users',{name:'${esc(u)}',action:'remove'}).then(renderUsers)">Odebrat</button></div>`).join(''); }
 async function addUser(){ const n=$('#newuser').value.trim(); if(!n) return; renderUsers(await api('api/users',{name:n})); $('#newuser').value=''; }
 const nezapl=o=>!o.paid && !/dobírk|při převzetí|hotově|v hotovosti/i.test(o.billing||'');
-function pickRow(it,obj,detail){
+function pickRow(it,obj,detail,domaRezim){
   const need=it.ks-it.vychystano;
+  const zb=`<span class="pill ${it.zbyde>0?'':'warn'}" title="kolik kusů zůstane na skladě po vychystání všech otevřených objednávek">skladem ${fmt(it.skladem||0)} → zbyde ${fmt(it.zbyde||0)}${it.jinde_obj>0?` <span title="tolik kusů chce ještě jiná otevřená objednávka">(+${fmt(it.jinde_obj)} v jiné obj.)</span>`:''}</span>`;
+  const dm=(it.doma_mista||[])[0]||{box:'DOMA'};
   let stav='';
   if(it.hotovo) stav=`<span class="pill ok">✔ nachystáno</span> ${it.picks.map(p=>`<span class="mut">${fmt(p.qty)} ks z ${esc(p.box)} (${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
-  else if(it.jen_doma) stav=({vyrobit:'<span class="pill">🔧 vyrobit – David</span>',sehnat:'<span class="pill warn">🛒 sehnat – David (není skladem)</span>'}[it.doma_typ]||'<span class="pill">🏠 doma – připraví David</span>');
+  else if(it.jen_doma){ stav=({vyrobit:'<span class="pill">🔧 vyrobit – David</span>',sehnat:'<span class="pill warn">🛒 sehnat – David (není skladem)</span>'}[it.doma_typ]||'<span class="pill">🏠 doma – připraví David</span>')+
+      ` <span class="code">${esc(dm.box)}</span>${(it.doma_mista||[]).length>1?` <span class="mut">další: ${it.doma_mista.slice(1).map(m=>esc(m.box)+' ('+fmt(m.ks)+')').join(', ')}</span>`:''}`;
+    if(domaRezim) stav+=`<div><button class="btn small ok" style="margin-top:6px" onclick="event.stopPropagation();vzato('${esc(obj)}',${it.idx},'${esc(dm.box)}',${need})">✔ ${({vyrobit:'Vyrobeno',sehnat:'Sehnáno'}[it.doma_typ]||'Vzato z '+esc(dm.box))}</button></div>`; }
+  else if(domaRezim) stav=`<span class="mut">sklad B – ${it.plan.length?'čeká na kolegy ('+esc(it.plan[0].box)+')':'hledat'}</span>`;
   else if(!it.plan.length) stav=`<span class="pill bad">Bez pozice – hledat</span>
       <div class="mut">Shoptet: ${(it.shoptet||[]).map(x=>`${esc(x.sklad)} ${fmt(x.ks)} ks${x.pozice?' ('+esc(x.pozice)+')':''}`).join(' · ')||'nic'}</div>
       <div class="manual"><input id="nb_${obj}_${it.idx}" placeholder="kde jsem to našel (B-1-4-D(5), doma A-…)"><button class="btn small ok" onclick="vzato('${esc(obj)}',${it.idx},$('#nb_${obj}_${it.idx}').value,${need})">Vzato odtud</button></div>`;
@@ -696,7 +713,7 @@ function pickRow(it,obj,detail){
       ${it.doma?`<div class="mut">🏠 doma ${fmt(it.doma)} ks</div>`:''}
       <button class="btn small ok" style="margin-top:6px" onclick="event.stopPropagation();vzato('${esc(obj)}',${it.idx},'${esc(p0.box)}',${p0.ks})">✔ Vzato z ${esc(p0.box)}</button>`; }
   return `<div class="row pickrow" id="pr_${obj}_${it.idx}" style="align-items:flex-start;${it.hotovo?'opacity:.45;background:#eceef1':''}">${th({img:it.img,product:it.kod,name:it.nazev})}<div class="grow">
-    ${kc(it.kod)} · <b>${fmt(it.ks)} ks</b>${detail?'':` · obj. <a href="#" onclick="event.preventDefault();go('objednavka','${esc(obj)}')">${esc(obj)}</a>`}${it.nezapl?' <span class="pill bad">NEZAPLACENO</span>':''}
+    ${kc(it.kod)} · <b>${fmt(it.ks)} ks</b> <a href="#" onclick="event.preventDefault();event.stopPropagation();go('karta','${esc(it.kod)}')" title="otevřít skladovou kartu">📄 karta</a>${detail?'':` · obj. <a href="#" onclick="event.preventDefault();go('objednavka','${esc(obj)}')">${esc(obj)}</a>`}${it.nezapl?' <span class="pill bad">NEZAPLACENO</span>':''} ${it.hotovo?'':zb}
     ${it.varianta?`<div class="var">▸ ${esc(it.varianta)}</div>`:''}<div class="mut">${esc(it.nazev)}</div><div style="margin-top:6px">${stav}</div></div></div>`;
 }
 async function vzato(obj,idx,box,qty){
