@@ -660,7 +660,8 @@ async nastaveni(){
      <div class="fgrid" style="margin-top:8px"><div class="f"><label>Název</label><input id="tnaz" placeholder="Doma / Sklad / Kancelář"></div>
        <div class="f"><label>IP adresa</label><input id="tip" placeholder="10.0.2.254"></div>
        <div class="f"><label>Rozlišení</label><select id="tdpi"><option>203</option><option>300</option></select></div>
-       <div class="f"><label>Štítek (mm)</label><input id="tsz" value="40x20"></div></div>
+       <div class="f"><label>Štítek (mm)</label><input id="tsz" value="40x20"></div>
+       <div class="f"><label>Druh</label><select id="tdr"><option value="zbozi">zboží (malé štítky)</option><option value="bedny">bedny (velké štítky)</option></select></div></div>
      <button class="btn small ok" style="margin-top:6px" onclick="addTisk()">Přidat tiskárnu</button></div>
    <div class="card"><h2>Uživatelé skladu</h2><div id="users">…</div>
      <div class="manual"><input id="newuser" placeholder="jméno nového kolegy"><button class="btn small ok" onclick="addUser()">Přidat</button></div></div>
@@ -707,15 +708,20 @@ async function newUnsorted(){
   await go('prijem',{box:b.code});
   msg(`Založena bedna <span class="code">${esc(b.code)}</span> – napiš na ni tento kód (štítek BX:${esc(b.code)}). Teď skenuj zboží.`);
 }
-function renderTisk(ts){ $('#tisk').innerHTML=ts.map(t=>`<div class="row"><span class="grow">🖨 <b>${esc(t.nazev)}</b> <span class="mut">${esc(t.ip)} · ${t.dpi} dpi · ${t.sirka_mm}×${t.vyska_mm} mm</span></span>
+function renderTisk(ts){ const zb=ts.filter(t=>(t.druh||'zbozi')==='zbozi'); const cur=localStorage.getItem('tiskarna');
+  $('#tisk').innerHTML=(zb.length?`<div class="msg ok" style="margin-bottom:8px">Toto zařízení tiskne štítky zboží na:
+     <select onchange="localStorage.setItem('tiskarna',this.value);msg('Uloženo pro toto zařízení.')" style="font-size:16px;padding:6px;margin-left:6px">
+     <option value="">– ptát se –</option>${zb.map(t=>`<option value="${t.id}" ${String(t.id)===cur?'selected':''}>${esc(t.nazev)}</option>`).join('')}</select></div>`:'')+
+   ts.map(t=>`<div class="row"><span class="grow">🖨 <b>${esc(t.nazev)}</b> <span class="mut">${esc(t.ip)} · ${t.dpi} dpi · ${t.sirka_mm}×${t.vyska_mm} mm · ${(t.druh||'zbozi')==='bedny'?'bedny':'zboží'}</span></span>
    <button class="btn small sec" onclick="api('api/tisk',{tiskarna:${t.id},code:'100001/1',ks:1}).then(()=>msg('Zkušební štítek odeslán na ${esc(t.nazev)}.')).catch(e=>msg(esc(e.message),'bad'))">Zkušební štítek</button>
    <button class="btn small sec" onclick="if(confirm('Odebrat tiskárnu?'))api('api/tiskarny',{smazat:${t.id}}).then(renderTisk)">Odebrat</button></div>`).join('')||'<span class="mut">Žádná tiskárna.</span>'; }
 async function addTisk(){ const sz=($('#tsz').value||'40x20').split(/[x×]/);
-  try{ renderTisk(await api('api/tiskarny',{nazev:$('#tnaz').value,ip:$('#tip').value,dpi:$('#tdpi').value,sirka_mm:sz[0],vyska_mm:sz[1]||20})); }catch(e){msg(esc(e.message),'bad')} }
+  try{ renderTisk(await api('api/tiskarny',{nazev:$('#tnaz').value,ip:$('#tip').value,dpi:$('#tdpi').value,sirka_mm:sz[0],vyska_mm:sz[1]||20,druh:$('#tdr').value})); }catch(e){msg(esc(e.message),'bad')} }
 async function tiskStitku(code,ks){
-  const ts=await api('api/tiskarny'); if(!ts.length) return msg('Nejdřív přidej tiskárnu v Nastavení.','bad');
-  let tid=localStorage.getItem('tiskarna'); if(!ts.find(t=>String(t.id)===tid)) tid=String(ts[0].id);
-  if(ts.length>1){ const v=prompt('Na kterou tiskárnu?\n'+ts.map((t,i)=>`${i+1} = ${t.nazev}`).join('\n'), String(ts.findIndex(t=>String(t.id)===tid)+1)); if(v===null) return; const t=ts[(+v||1)-1]; if(t) tid=String(t.id); }
+  const ts=(await api('api/tiskarny')).filter(t=>(t.druh||'zbozi')==='zbozi'); if(!ts.length) return msg('Nejdřív přidej tiskárnu na zboží v Nastavení.','bad');
+  let tid=localStorage.getItem('tiskarna'); const pevna=ts.find(t=>String(t.id)===tid);
+  if(!pevna) tid=String(ts[0].id);
+  if(ts.length>1&&!pevna){ const v=prompt('Na kterou tiskárnu?\n'+ts.map((t,i)=>`${i+1} = ${t.nazev}`).join('\n'), String(ts.findIndex(t=>String(t.id)===tid)+1)); if(v===null) return; const t=ts[(+v||1)-1]; if(t) tid=String(t.id); }
   localStorage.setItem('tiskarna',tid);
   try{ const r=await api('api/tisk',{tiskarna:+tid,code,ks}); msg(`🖨 ${fmt(ks)}× štítek <span class="code">${esc(code)}</span> → ${esc(r.tiskarna)}`); }catch(e){msg(esc(e.message),'bad')}
 }

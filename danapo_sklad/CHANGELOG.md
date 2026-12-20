@@ -1,3 +1,7 @@
+## 0.11.1
+- Tiskárny mají druh (zboží / bedny); štítky zboží jen na tiskárny pro zboží.
+- Nastavení: „Toto zařízení tiskne na…“ – výchozí tiskárna pro každé zařízení, pak se už neptá.
+
 ## 0.11.0
 - Tisk štítků na Zebry po síti (ZPL, port 9100): štítek 40×20 mm s čárovým kódem a velkým číslem kódu.
 - Nastavení → Tiskárny (název, IP, 203/300 dpi, rozměr štítku, zkušební štítek).

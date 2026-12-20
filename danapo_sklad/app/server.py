@@ -114,6 +114,9 @@ def _nrm(t):
 
 
 CON.create_function("nrm", 1, _nrm, deterministic=True)
+if "druh" not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
+    CON.execute("ALTER TABLE tiskarny ADD COLUMN druh TEXT DEFAULT 'zbozi'")
+    CON.commit()
 CTX = threading.local()   # účet HA aktuálního požadavku (pro historii)
 if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
@@ -714,7 +717,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.11.0"
+    server_version = "SkladDANAPO/0.11.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -1090,9 +1093,9 @@ class H(BaseHTTPRequestHandler):
                     ip = (d.get("ip") or "").strip()
                     if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
                         return self.err("Zadej IP adresu tiskárny, např. 10.0.2.254")
-                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm) VALUES(?,?,?,?,?,?)",
+                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm,druh) VALUES(?,?,?,?,?,?,?)",
                        ((d.get("nazev") or ip).strip(), ip, int(d.get("port") or 9100), int(d.get("dpi") or 203),
-                        float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20)))
+                        float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20), d.get("druh") or "zbozi"))
                 return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
             if path == "/api/tisk":
                 t = q1("SELECT * FROM tiskarny WHERE id=?", (int(d.get("tiskarna") or 0),))
