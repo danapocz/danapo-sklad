@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.10.0"
+    server_version = "SkladDANAPO/0.10.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -1499,7 +1499,7 @@ def vychystani_data():
     zbyva_celkem = {}
     for o in oo:
         for idx, it in enumerate(json.loads(o["items"])):
-            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))["n"]
+            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND product=? AND undone=0", (o["code"], it["kod"]))["n"]
             zbyva_celkem[it["kod"]] = zbyva_celkem.get(it["kod"], 0) + max(0, it["ks"] - vz)
     out = []
     for o in oo:
@@ -1507,9 +1507,9 @@ def vychystani_data():
         hotovo = 0
         for idx, it in enumerate(items):
             p = product_row(it["kod"]) or {}
-            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))["n"]
+            vz = q1("SELECT COALESCE(SUM(qty),0) n FROM picks WHERE order_code=? AND product=? AND undone=0", (o["code"], it["kod"]))["n"]
             it.update(idx=idx, img=p.get("img"), vychystano=vz, hotovo=vz >= it["ks"])
-            it["picks"] = q("SELECT id, box, qty, user FROM picks WHERE order_code=? AND idx=? AND undone=0", (o["code"], idx))
+            it["picks"] = q("SELECT id, box, qty, user FROM picks WHERE order_code=? AND product=? AND undone=0", (o["code"], it["kod"]))
             it["varianta"] = it.get("varianta") or p.get("variant") or ""
             m = mista_zbozi(it["kod"], max(0, it["ks"] - vz), rez)
             it.update(m)

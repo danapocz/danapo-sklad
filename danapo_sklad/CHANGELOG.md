@@ -1,3 +1,7 @@
+## 0.10.1
+- Vychystané položky se párují podle kódu zboží (ne podle pořadí) – po úpravě objednávky (výměna varianty) se nepřenesou na jinou položku.
+- Vynulování skladu platí i po odebrání položky z objednávky.
+
 ## 0.10.0
 - Vychystávání: „📍 Je jinde“ (vše je tam → přesun všech kusů + zápis pozice; jen tenhle kus → volitelně úkol přepočítat) a „❌ Není“ (vyprodáno jinak → po stornu vynulovat sklad v Shoptetu, aby se kus nevrátil).
 - Karta produktu: „📍 Opravit pozici“ (odkud, kam, kolik, úkol přepočítat).

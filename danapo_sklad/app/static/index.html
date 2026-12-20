@@ -622,8 +622,8 @@ async karta(arg){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const rows=await api('api/pending');
-  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu objednávky)'}[r.kind||'presun']||r.kind);
-  const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
+  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)'}[r.kind||'presun']||r.kind);
+  const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
     if(r.kind==='nova_karta'){const d=JSON.parse(r.data||'{}');return `<b>${esc(d.name||'')}</b> · kódy ${esc((d.kody||[]).join(', '))} · ${d.price?fmt(d.price)+' Kč':'cena?'}`;}
     if(r.kind==='uprava'){return esc(Object.entries(JSON.parse(r.data||'{}')).map(([k,v])=>k+': '+v).join(' · '));}
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
@@ -707,7 +707,7 @@ function pickRow(it,obj,detail,domaRezim){
   const zb=`<span class="pill ${it.zbyde>0?'':'warn'}" title="kolik kusů zůstane na skladě po vychystání všech otevřených objednávek">skladem ${fmt(it.skladem||0)} → zbyde ${fmt(it.zbyde||0)}${it.jinde_obj>0?` <span title="tolik kusů chce ještě jiná otevřená objednávka">(+${fmt(it.jinde_obj)} v jiné obj.)</span>`:''}</span>`;
   const dm=(it.doma_mista||[])[0]||{box:'DOMA'};
   let stav='';
-  if(it.hotovo&&it.picks.some(p=>p.box==='CHYBÍ')) stav=`<span class="pill bad">❌ není – po stornu vynulovat sklad</span> ${it.picks.map(p=>`<span class="mut">(${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
+  if(it.hotovo&&it.picks.some(p=>p.box==='CHYBÍ')) stav=`<span class="pill bad">❌ není – po stornu / odebrání vynulovat sklad</span> ${it.picks.map(p=>`<span class="mut">(${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
   else if(it.hotovo) stav=`<span class="pill ok">✔ nachystáno</span> ${it.picks.map(p=>`<span class="mut">${fmt(p.qty)} ks z ${esc(p.box)} (${esc(p.user)})</span> <button class="btn small sec" onclick="event.stopPropagation();pickZpet(${p.id})">Vrátit</button>`).join(' ')}`;
   else if(it.jen_doma){ stav=({vyrobit:'<span class="pill">🔧 vyrobit – David</span>',sehnat:'<span class="pill warn">🛒 sehnat – David (není skladem)</span>'}[it.doma_typ]||'<span class="pill">🏠 doma – připraví David</span>')+
       ` <span class="code">${esc(dm.box)}</span>${(it.doma_mista||[]).length>1?` <span class="mut">další: ${it.doma_mista.slice(1).map(m=>esc(m.box)+' ('+fmt(m.ks)+')').join(', ')}</span>`:''}`;
