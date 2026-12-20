@@ -132,7 +132,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid"):
+for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -265,6 +265,8 @@ def import_csv(raw: bytes):
     c_vis, c_vvis, c_guid = col("productVisibility"), col("variantVisibility"), col("guid")
     c_cond, c_short = col("itemConditionGrade"), col("shortDescription")
     c_imgs = [c for c in cols if re.match(r"^image\d*$", c)]
+    c_rel = sorted([c for c in cols if re.match(r"^relatedProduct\d*$", c)], key=lambda c: int(c[14:] or 1))
+    c_alt = sorted([c for c in cols if re.match(r"^alternativeProduct\d*$", c)], key=lambda c: int(c[18:] or 1))
     c_cats = sorted([c for c in cols if re.match(r"^categoryText\d*$", c)], key=lambda c: int(c[12:] or 1))
     n = 0
     ts = now()
@@ -311,6 +313,8 @@ def import_csv(raw: bytes):
                 short_desc=(r.get(c_short) or "").strip() if c_short else None,
                 images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
                 categories=json.dumps([x.strip() for x in (r.get(c) for c in c_cats) if x and x.strip()], ensure_ascii=False) if c_cats else None,
+                related=json.dumps([x.strip() for x in (r.get(c) for c in c_rel) if x and x.strip()], ensure_ascii=False) if c_rel else None,
+                alternative=json.dumps([x.strip() for x in (r.get(c) for c in c_alt) if x and x.strip()], ensure_ascii=False) if c_alt else None,
             )
             old = q1("SELECT * FROM products WHERE code=?", (code,))
             if old:
@@ -333,6 +337,7 @@ def import_csv(raw: bytes):
         CON.commit()
     try:
         feed_overit()
+        vazby_overit()
     except Exception as e:  # noqa
         print("Ověření feedu:", e)
     beden = sync_contents()
@@ -747,7 +752,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.16.1"
+    server_version = "SkladDANAPO/0.17.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -967,7 +972,9 @@ class H(BaseHTTPRequestHandler):
                 o = options()
                 sl = dalsi_slot()
                 return self.send({"token": bool(o.get("github_token")), "auto": bool(o.get("feed_auto")),
-                                  "url": _meta("gist_url") or "", "dalsi": sl.strftime("%H:%M") if sl and o.get("feed_auto") else "",
+                                  "url": _meta("gist_url") or "",
+                                  "url_vazby": (_meta("gist_url") or "").replace(GIST_SOUBOR, VAZBY_SOUBOR) if _meta("gist_url") else "",
+                                  "vazby": len(vazby_stav()), "dalsi": sl.strftime("%H:%M") if sl and o.get("feed_auto") else "",
                                   "posledni": _meta("feed_posledni") or "", "chyba": _meta("feed_chyba") or "",
                                   "pripraveno": len(pol), "odlozene": odl,
                                   "cekaji": q1("SELECT COUNT(*) n FROM pending WHERE done=0 AND feed_id IS NOT NULL AND feed_err IS NULL")["n"]})
@@ -1322,11 +1329,14 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Návrh nenalezen")
                 zmeny = d.get("zmeny") or {}
                 ceny = zmeny.pop("ceny", None) or {}
+                vz = zmeny.pop("vazby", None)
+                if vz:
+                    uloz_vazby(r["code"], vz, user)
                 for kc_, c_ in ceny.items():
                     if c_ not in (None, "") and product_row(kc_):
                         pridej_cenu(kc_, c_, user, "návrh Clauda")
                 if not zmeny:
-                    if ceny:
+                    if ceny or vz:
                         return self.send({"ok": True, "jen_ceny": True})
                     return self.err("Nic není vybráno")
                 v = json.loads(r["vysledek"])
@@ -1358,10 +1368,16 @@ class H(BaseHTTPRequestHandler):
                         v = None if v in ("", None) else float(str(v).replace(",", ".").replace(" ", ""))
                     if v != p.get(k):
                         zmeny[k] = v
-                if not zmeny:
+                vaz = {k: d.get("pole", {}).get(k) for k in ("related", "alternative") if isinstance(d.get("pole", {}).get(k), list)}
+                if not zmeny and not vaz:
                     return self.err("Nic se nezměnilo")
-                ex("UPDATE products SET " + ",".join(f"{k}=?" for k in zmeny) + " WHERE code=?", (*zmeny.values(), code))
-                hid = log(user, "uprava", code, 0, "", "", json.dumps(zmeny, ensure_ascii=False))
+                if zmeny:
+                    ex("UPDATE products SET " + ",".join(f"{k}=?" for k in zmeny) + " WHERE code=?", (*zmeny.values(), code))
+                hid = log(user, "uprava", code, 0, "", "", json.dumps({**zmeny, **vaz}, ensure_ascii=False))
+                if vaz:
+                    uloz_vazby(code, vaz, user)
+                    if not zmeny:
+                        return self.send(karta(code))
                 if "price" in zmeny and zmeny["price"] is not None and p.get("guid"):
                     pridej_cenu(code, zmeny.pop("price"), user, "úprava v aplikaci")
                 auto = {UPRAVA_NA_ZAPIS[k]: v for k, v in zmeny.items() if k in UPRAVA_NA_ZAPIS and v not in (None, "")}
@@ -1797,6 +1813,17 @@ def zapis_pozadavek(code, zmeny, user, zadani="", pending_id=None):
     return rid
 
 
+def uloz_vazby(code, vaz, user):
+    p = product_row(code) or {}
+    kar = karta(code) or {}
+    data = {k: [x["code"] for x in kar.get("vazby", {}).get(k, [])] for k in ("related", "alternative")}
+    data.update({k: v for k, v in vaz.items() if isinstance(v, list)})
+    pr = q("SELECT code FROM products WHERE pair_code=? AND pair_code<>''", (p.get("pair_code") or "",)) or [{"code": code}]
+    ex("DELETE FROM pending WHERE done=0 AND kind='vazby' AND product IN (%s)" % ",".join("?" * len(pr)), tuple(x["code"] for x in pr))
+    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+       (now(), user, code, 0, "", "", None, "vazby", json.dumps(data, ensure_ascii=False)))
+
+
 def _vysledek(rid):
     fn = os.path.join(SHARE, "vysledky", rid + ".json")
     if os.path.isfile(fn):
@@ -1893,6 +1920,24 @@ def karta(code):
     g = hlavni.get("guid") or next((v.get("guid") for v in var if v.get("guid")), "")
     hlavni["admin"] = ("https://www.danapo.cz/admin/produkty-detail/?guid=" + g) if g else ""
     hlavni["varianty"] = var
+
+    def _vaz(k):
+        for v in [hlavni] + var:
+            try:
+                x = json.loads(v.get(k) or "[]")
+            except Exception:
+                x = []
+            if x:
+                return x
+        return []
+    hlavni["vazby"] = {}
+    for k in ("related", "alternative"):
+        cek = q1("SELECT data FROM pending WHERE done=0 AND kind='vazby' AND product IN (%s) ORDER BY id DESC LIMIT 1" %
+                 ",".join("?" * len(var)), tuple(v["code"] for v in var))
+        kody = _vaz(k)
+        if cek:
+            kody = json.loads(cek["data"]).get(k, kody)
+        hlavni["vazby"][k] = [dict(code=c, **{kk: (product_row(c) or karta_hlavni(c) or {}).get(kk) for kk in ("name", "img")}) for c in kody]
     hlavni["ceka"] = q("SELECT id, kind, data, ts, user FROM pending WHERE done=0 AND product IN (%s)" %
                        ",".join("?" * len(var)), tuple(v["code"] for v in var))
     fd = os.path.join(SHARE, "fotky", base)
@@ -2087,12 +2132,13 @@ def feed_xml(polozky):
     return "\n".join(out)
 
 
-def gist_nahraj(obsah):
+def gist_nahraj(obsah, soubor=None):
+    soubor = soubor or GIST_SOUBOR
     tok = (options().get("github_token") or "").strip()
     if not tok:
         raise ValueError("V nastavení doplňku chybí github_token.")
     gid = _meta("gist_id")
-    body = {"files": {GIST_SOUBOR: {"content": obsah}}}
+    body = {"files": {soubor: {"content": obsah}}}
     if gid:
         url, method = f"https://api.github.com/gists/{gid}", "PATCH"
     else:
@@ -2109,6 +2155,57 @@ def gist_nahraj(obsah):
 
 
 PRAZDNY_FEED = '<?xml version="1.0" encoding="utf-8"?>\n<SHOP>\n</SHOP>'
+VAZBY_SOUBOR = "sklad_vazby.xml"
+
+
+def vazby_stav():
+    """Čekající změny souvisejících a podobných produktů (pro úplný import 1× denně)."""
+    out = {}
+    for r in q("SELECT * FROM pending WHERE done=0 AND kind='vazby' ORDER BY id"):
+        p = product_row(r["product"])
+        if not p or not p.get("guid"):
+            continue
+        key = p.get("pair_code") or ("#" + p["code"])
+        out[key] = {"p": p, "data": json.loads(r["data"] or "{}"), "ids": out.get(key, {}).get("ids", []) + [r["id"]]}
+    return out
+
+
+def vazby_xml():
+    import xml.sax.saxutils as su
+    e = su.escape
+    o = ['<?xml version="1.0" encoding="utf-8"?>', "<SHOP>"]
+    for key, it in vazby_stav().items():
+        p, dta = it["p"], it["data"]
+        rel = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("related", []))
+        alt = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("alternative", []))
+        if key.startswith("#"):
+            kod = f"<CODE>{e(p['code'])}</CODE>"
+        else:
+            kody = [x["code"] for x in q("SELECT code FROM products WHERE pair_code=? ORDER BY code", (p["pair_code"],))]
+            kod = "<VARIANTS>" + "".join(f"<VARIANT><CODE>{e(c)}</CODE></VARIANT>" for c in kody) + "</VARIANTS>"
+        o.append(f'<SHOPITEM id="{e(key.lstrip("#"))}"><NAME>{e(p.get("name") or "")}</NAME>'
+                 + (f"<RELATED_PRODUCTS>{rel}</RELATED_PRODUCTS>" if rel else "")
+                 + (f"<ALTERNATIVE_PRODUCTS>{alt}</ALTERNATIVE_PRODUCTS>" if alt else "") + f"{kod}</SHOPITEM>")
+    o.append("</SHOP>")
+    return "\n".join(o)
+
+
+def vazby_overit():
+    for key, it in vazby_stav().items():
+        p = it["p"]
+        sour = [product_row(p["code"])] + q("SELECT * FROM products WHERE pair_code=? AND pair_code<>''", (p.get("pair_code") or "",))
+        def mam(k):
+            for v in sour:
+                try:
+                    x = json.loads((v or {}).get(k) or "[]")
+                except Exception:
+                    x = []
+                if x:
+                    return x
+            return []
+        if all(sorted(mam(k)) == sorted(it["data"].get(k, [])) for k in ("related", "alternative")):
+            for i in it["ids"]:
+                ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), i))
 
 
 def feed_odeslat(slot=None, rucne=False):
@@ -2185,6 +2282,12 @@ def feed_tik():
         if nyni.strftime("%Y-%m-%d %H:%M:%S") >= f["overit_po"] and (_meta("last_import") or "") < f["overit_po"] and o.get("export_url"):
             import_url()
             break
+    vx = vazby_xml()
+    import hashlib
+    hx = hashlib.sha1(vx.encode()).hexdigest()
+    if _meta("vazby_hash") != hx and _meta("gist_id"):
+        gist_nahraj(vx, VAZBY_SOUBOR)
+        _meta("vazby_hash", hx)
     if not o.get("feed_auto"):
         return
     slot = dalsi_slot(nyni)

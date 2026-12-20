@@ -1,3 +1,7 @@
+## 0.17.0
+- Související a podobné produkty: načítají se z exportu (šablona 43), na kartě je vidíš s fotkou a přidáváš/odebíráš kódem. Claude je navrhuje v návrhu karty.
+- Zápis vazeb do Shoptetu druhým automatickým importem (úplný, 1× denně v noci, soubor sklad_vazby.xml v Gistu). Po načtení exportu se ověří a odškrtnou.
+
 ## 0.16.1
 - Karta: úpravy přímo na místě – klikneš na údaj (název, cena, EAN, rozměry, popis…, i ceny a EAN variant v tabulce), přepíšeš, dole lišta „💾 Uložit změny“ uloží vše najednou. Při odchodu z karty s neuloženými změnami se aplikace zeptá.
 

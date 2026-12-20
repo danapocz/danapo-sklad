@@ -50,6 +50,7 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
 3. Cenu jen navrhni (Baťa cena končící 9) a uveď nejlevnější novou cenu v ČR se zdrojem. Běžnou cenu nikdy.
 4. Neměň, co je správně. Co měníš, stručně zdůvodni v `zmeny`.
 5. `aktualni` = hodnoty, jak jsou teď v Shoptetu (přesně). `navrh` = kompletní nové hodnoty (i nezměněné pole zopakuj).
+7. **Související a podobné produkty:** vyhledej na e-shopu (product_search) a navrhni kódy existujících produktů – související = doplňky/příslušenství, podobné = alternativy. Celý seznam (i ty, které už na kartě jsou a jsou správně).
 6. **Varianty:** u karty s variantami vyplň `varianty` pro VŠECHNY varianty (aktuální a navržené hodnoty: popisek varianty, pořadí, EAN, kód výrobce, rozměry, váha, cena). Popisky jednotně „Typ – klíčový parametr“, pořadí logicky (valuePriority v rozsazích, např. 100–190, 200–290; příslušenství 900+). Když jsou popisky nesrozumitelné (1, 2, 3…), navrhni nový parametr v `parametr_varianty` (název parametru unikátní pro řadu, zobrazit „Varianta“); existující hodnoty parametru se upravit nedají. Když popisky měnit netřeba, `parametr_varianty` vynech a `popisek` nech stejný.
 
 ## Výstup UPRAVIT (vrať jen tento JSON)
@@ -66,6 +67,8 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
                        "navrh":    {"popisek": "WN 69185 – 560 Ω, 2 W (drátový)", "poradi": 100, "ean": "", "kod_vyrobce": "WN 69185", "rozmery": {"w": 4, "h": 4, "d": 6.5}, "vaha": 0.06, "cena": 69}}
   ],
   "parametr_varianty": {"nazev": "Varianta potenciometru", "zobrazit": "Varianta"},
+  "souvisejici": ["kódy produktů z e-shopu – doplňky, příslušenství, náhradní díly"],
+  "podobne": ["kódy produktů z e-shopu – alternativy stejného účelu"],
   "zmeny": ["co a proč, krátce"],
   "poznamky": "nejistoty, odhady (✎), zdroje"
 }
