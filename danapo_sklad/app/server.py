@@ -744,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.4"
+    server_version = "SkladDANAPO/0.14.5"
 
     def log_message(self, fmt, *args):
         pass
@@ -1807,6 +1807,12 @@ for _r in CON.execute("SELECT pe.id, pe.src_box, p.loc_p1, p.loc_p2 FROM pending
     _l1 = {first_loc(_r[2]), (_r[2] or "").strip().upper()} - {""}
     if _r[1] in _l2 and _r[1] not in _l1:
         CON.execute("UPDATE pending SET from_stock='Pozice 2' WHERE id=?", (_r[0],))
+if not CON.execute("SELECT 1 FROM meta WHERE k='oprava_overeni_0145'").fetchone():
+    try:
+        CON.execute("UPDATE pending SET done=0, done_ts=NULL, feed_id=NULL WHERE done=1 AND feed_id IS NOT NULL")
+    except sqlite3.OperationalError:
+        pass
+    CON.execute("INSERT OR REPLACE INTO meta VALUES('oprava_overeni_0145','1')")
 CON.execute("CREATE TABLE IF NOT EXISTS feedy(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, slot TEXT, overit_po TEXT, "
             "polozek INTEGER, ocekavano TEXT, overeno INTEGER DEFAULT 0, chyba TEXT)")
 CON.commit()
@@ -1992,9 +1998,9 @@ def feed_overit(vse=False):
         for it in json.loads(f["ocekavano"]):
             p = product_row(it["code"]) or {}
             ok_loc = all(_stejne(bez_kontroly(p.get(l) or ""), bez_kontroly(it["loc"][s])) for s, _, l in SKLADY)
-            ceka = sum(it["amt"].values()) - prodano_od(it["code"], f["ts"])
-            ma = sum((p.get(a) or 0) for _, a, _ in SKLADY)
-            if ok_loc and abs(ma - ceka) < 0.01:
+            prod = prodano_od(it["code"], f["ts"])   # prodej Shoptet odečítá z Pozice 1
+            ok_amt = all(abs((p.get(a) or 0) - (it["amt"][s] - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY)
+            if ok_loc and ok_amt:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
             elif vse:

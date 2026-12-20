@@ -1,3 +1,6 @@
+## 0.14.5
+- Oprava: ověření zápisu porovnává počty po skladech (dřív jen součet, takže přesun mezi sklady se mylně označil jako zapsaný). Chybně odškrtnuté řádky se vrátí do „K zápisu“.
+
 ## 0.14.4
 - Feed: SHOPITEM má atribut id (Shoptet ho vyžaduje).
 
