@@ -1,3 +1,6 @@
+## 0.17.3
+- Feed vazeb nikdy není prázdný (Shoptet prázdný feed nevaliduje) – bez změn obsahuje jeden produkt s vazbami přesně podle exportu.
+
 ## 0.17.2
 - Karta: celý popis produktu – načte se z exportu, upravuje se přímo v textu (tučně, nadpisy, seznamy) nebo jako HTML; uložením se zapíše do Shoptetu přes pomocníka.
 

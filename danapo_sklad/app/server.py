@@ -767,7 +767,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.2"
+    server_version = "SkladDANAPO/0.17.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -2191,7 +2191,14 @@ def vazby_xml():
     import xml.sax.saxutils as su
     e = su.escape
     o = ['<?xml version="1.0" encoding="utf-8"?>', "<SHOP>"]
-    for key, it in vazby_stav().items():
+    st = vazby_stav()
+    if not st:
+        # Shoptet nebere prázdný feed – pošle se jeden produkt s vazbami přesně podle exportu (nic nezmění)
+        r = q1("SELECT * FROM products WHERE related LIKE '[\"%' AND guid<>'' ORDER BY code LIMIT 1")
+        if r:
+            st = {(r.get("pair_code") or ("#" + r["code"])): {"p": r, "ids": [],
+                  "data": {"related": json.loads(r["related"] or "[]"), "alternative": json.loads(r.get("alternative") or "[]")}}}
+    for key, it in st.items():
         p, dta = it["p"], it["data"]
         rel = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("related", []))
         alt = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("alternative", []))
