@@ -335,6 +335,19 @@ def import_csv(raw: bytes):
             n += 1
         CON.execute("INSERT OR REPLACE INTO meta VALUES('last_import',?)", (ts,))
         CON.commit()
+    try:   # nezapsané úpravy z aplikace mají přednost před exportem (aby se neukazoval starý text)
+        for r in q("SELECT product, data FROM pending WHERE done=0 AND kind='uprava'"):
+            z = {k: v for k, v in json.loads(r["data"] or "{}").items() if k in ("name", "short_desc", "ean", "w", "h", "d", "weight", "brand", "mpn", "ext_code", "condition", "vat")}
+            if z:
+                ex("UPDATE products SET " + ",".join(f"{k}=?" for k in z) + " WHERE code=?", (*z.values(), r["product"]))
+        m = {"nazev": "name", "kratky_popis": "short_desc", "ean": "ean", "vaha": "weight"}
+        for r in q("SELECT code, zapis FROM ai WHERE zapis_id IS NOT NULL AND zapis_vysledek IS NULL"):
+            z = json.loads(r["zapis"] or "{}")
+            for k, col_ in m.items():
+                if k in z and z[k] not in (None, ""):
+                    ex(f"UPDATE products SET {col_}=? WHERE code=?", (z[k], r["code"]))
+    except Exception as e:  # noqa
+        print("Úpravy přednost:", e)
     try:
         feed_overit()
         vazby_overit()
@@ -752,7 +765,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.0"
+    server_version = "SkladDANAPO/0.17.1"
 
     def log_message(self, fmt, *args):
         pass

@@ -1,3 +1,6 @@
+## 0.17.1
+- Úpravy z aplikace, které ještě nejsou v Shoptetu, mají přednost před hodinovým exportem – na kartě se neukáže starý text.
+
 ## 0.17.0
 - Související a podobné produkty: načítají se z exportu (šablona 43), na kartě je vidíš s fotkou a přidáváš/odebíráš kódem. Claude je navrhuje v návrhu karty.
 - Zápis vazeb do Shoptetu druhým automatickým importem (úplný, 1× denně v noci, soubor sklad_vazby.xml v Gistu). Po načtení exportu se ověří a odškrtnou.
