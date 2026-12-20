@@ -787,7 +787,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.8"
+    server_version = "SkladDANAPO/0.18.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -839,6 +839,10 @@ class H(BaseHTTPRequestHandler):
         path = u.path
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         try:
+            if path.startswith("/api/ukol"):
+                r_ = ukoly_get(self, path, qs)
+                if r_ is not None:
+                    return r_
             if path in ("/", "/index.html"):
                 with open(os.path.join(STATIC, "index.html"), "rb") as f:
                     return self.send(None, ctype="text/html; charset=utf-8", raw=f.read())
@@ -958,8 +962,6 @@ class H(BaseHTTPRequestHandler):
                 return self.send(ai_seznam(qs.get("code", "")))
             if path == "/api/tiskarny":
                 return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
-            if path == "/api/ukoly":
-                return self.send(q("SELECT * FROM ukoly WHERE done=0 ORDER BY id DESC"))
             if path == "/api/vychystani":
                 return self.send({"objednavky": vychystani_data(),
                                   "posledni": (q1("SELECT v FROM meta WHERE k='orders_last'") or {}).get("v"),
@@ -1037,6 +1039,10 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/import_url":
                 return self.send(import_url())
             d = {} if path == "/api/foto" else self.jbody()
+            if path.startswith("/api/ukol"):
+                r_ = ukoly_post(self, path, d, user)
+                if r_ is not None:
+                    return r_
 
             if path == "/api/users":
                 name = (d.get("name") or "").strip()
@@ -1178,8 +1184,8 @@ class H(BaseHTTPRequestHandler):
                    (now(), user, code, qty, fs, ts_, unsorted_label(dst) if dst.startswith("N-") else dst, hid,
                     "presun" if fs == ts_ == SKLAD_P1 or fs != ts_ else "prerazeni", src, dst))
                 if d.get("prepocitat") and src:
-                    ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
-                       (now(), user, "prepocet", f"Přepočítat {src} – {code} tam nebyl(o)", src, code))
+                    ukol_zalozit({"typ": "prepocet", "nazev": f"Přepočítat {src} – {code} tam nebyl(o)", "box": src, "karta": code,
+                                  "popis": f"Při zařazování se v bedně {src} nenašlo zboží {code}. Přepočítej obsah bedny."}, user)
                 return self.send({"ok": True, "history_id": hid, "dst": dst})
 
             if path == "/api/tiskarny":
@@ -1276,13 +1282,6 @@ class H(BaseHTTPRequestHandler):
                     vysledek.append({"code": code, "ks": celkem})
                 return self.send({"ok": True, "dst": dst, "vysledek": vysledek})
 
-            if path == "/api/ukol":
-                ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
-                   (now(), user, d.get("typ", "jine"), d.get("text", ""), d.get("box", ""), d.get("product", "")))
-                return self.send({"ok": True})
-            if path == "/api/ukol/hotovo":
-                ex("UPDATE ukoly SET done=1, done_ts=?, done_user=? WHERE id=?", (now(), user, int(d["id"])))
-                return self.send({"ok": True})
 
             if path == "/api/nenalezeno":
                 # zboží už není (prodáno jinak) → položka „chybí“, po stornu vynulovat sklad v Shoptetu
@@ -2393,8 +2392,245 @@ def feed_smycka():
         time.sleep(30)
 
 
+# ---------------------------------------------------------------- úkoly (náhrada Excelu „Úkoly sklad“)
+UKOL_STAVY = ("otevřený", "rozpracovaný", "dotaz", "hotovo", "zapsáno", "zrušeno")
+UKOL_PRO = ("sklad", "David", "Claude")
+for _c in ("nazev", "popis", "karta", "pro", "termin", "stav", "sloupce", "vysledek", "zdroj", "ext_id", "upraveno", "upravil"):
+    try:
+        CON.execute(f"ALTER TABLE ukoly ADD COLUMN {_c} TEXT")
+    except Exception:
+        pass
+CON.execute("CREATE TABLE IF NOT EXISTS ukoly_radky(id INTEGER PRIMARY KEY AUTOINCREMENT, ukol INTEGER, poradi INTEGER, "
+            "product TEXT, data TEXT, ts TEXT, user TEXT)")
+CON.execute("UPDATE ukoly SET nazev=COALESCE(nazev,text), pro=COALESCE(pro,'sklad'), "
+            "karta=COALESCE(karta,product), stav=CASE WHEN done=1 THEN 'hotovo' ELSE 'otevřený' END WHERE stav IS NULL")
+CON.commit()
+
+UKOL_FILTRY = {
+    "sklad": "pro='sklad' AND stav IN ('otevřený','rozpracovaný')",
+    "david": "(pro='David' AND stav IN ('otevřený','rozpracovaný')) OR stav='dotaz'",
+    "claude": "(pro='Claude' AND stav IN ('otevřený','rozpracovaný')) OR stav='hotovo'",
+    "hotove": "stav IN ('hotovo','zapsáno','zrušeno')",
+    "vse": "1=1",
+}
+
+
+def _ukol_cols(u):
+    try:
+        return json.loads(u.get("sloupce") or "[]")
+    except Exception:
+        return []
+
+
+def ukol_detail(uid):
+    u = q1("SELECT * FROM ukoly WHERE id=?", (uid,))
+    if not u:
+        return None
+    u["sloupce"] = _ukol_cols(u)
+    rows = q("SELECT * FROM ukoly_radky WHERE ukol=? ORDER BY poradi, id", (uid,))
+    for r in rows:
+        r["data"] = json.loads(r["data"] or "{}")
+        p = product_row(r["product"]) if r["product"] else None
+        r["nazev"] = (p or {}).get("name") or ""
+        r["variant"] = (p or {}).get("variant") or ""
+    u["radky"] = rows
+    if u.get("karta"):
+        p = product_row(u["karta"]) or karta_hlavni(u["karta"])
+        u["karta_nazev"] = (p or {}).get("name") or ""
+    return u
+
+
+def _ukol_postup(u):
+    """Kolik žlutých polí je vyplněno."""
+    vyp = [c["k"] for c in _ukol_cols(u) if c.get("vypln")]
+    if not vyp:
+        return None
+    celkem = hotovo = 0
+    for r in q("SELECT data FROM ukoly_radky WHERE ukol=?", (u["id"],)):
+        d = json.loads(r["data"] or "{}")
+        celkem += 1
+        if any(str(d.get(k) or "").strip() for k in vyp):
+            hotovo += 1
+    return {"radku": celkem, "vyplneno": hotovo}
+
+
+def ukoly_seznam(f):
+    w = UKOL_FILTRY.get(f, UKOL_FILTRY["sklad"])
+    rows = q(f"SELECT * FROM ukoly WHERE {w} ORDER BY CASE WHEN termin IS NULL OR termin='' THEN 1 ELSE 0 END, termin, id DESC LIMIT 300")
+    for r in rows:
+        r["postup"] = _ukol_postup(r)
+        r.pop("sloupce", None)
+    return rows
+
+
+def ukoly_pocty():
+    return {k: q1(f"SELECT COUNT(*) n FROM ukoly WHERE {w}")["n"] for k, w in UKOL_FILTRY.items() if k != "vse"}
+
+
+def ukol_zalozit(d, user, zdroj="aplikace"):
+    ext = (d.get("ext_id") or "").strip()
+    if ext:
+        old = q1("SELECT id FROM ukoly WHERE ext_id=?", (ext,))
+        if old:
+            return old["id"], False
+    nazev = (d.get("nazev") or d.get("text") or "").strip()
+    if not nazev:
+        raise ValueError("Chybí název úkolu")
+    pro = d.get("pro") if d.get("pro") in UKOL_PRO else "sklad"
+    stav = d.get("stav") if d.get("stav") in UKOL_STAVY else "otevřený"
+    cols = d.get("sloupce") or []
+    karta = (d.get("karta") or d.get("product") or "").strip()
+    uid = ex("INSERT INTO ukoly(ts,user,typ,text,box,product,nazev,popis,karta,pro,termin,stav,sloupce,vysledek,zdroj,ext_id,done)"
+             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             (d.get("zadano") or now(), d.get("zadal") or user, d.get("typ", "jine"), nazev, d.get("box", ""), karta,
+              nazev, d.get("popis", ""), karta, pro, d.get("termin", ""), stav, json.dumps(cols, ensure_ascii=False),
+              d.get("vysledek", ""), zdroj, ext or None, 1 if stav in ("hotovo", "zapsáno", "zrušeno") else 0))
+    for i, r in enumerate(d.get("radky") or []):
+        ex("INSERT INTO ukoly_radky(ukol,poradi,product,data,ts,user) VALUES(?,?,?,?,?,?)",
+           (uid, i, (r.get("product") or "").strip(), json.dumps(r.get("data") or {}, ensure_ascii=False), now(), user))
+    log(user, "ukol", karta, 0, "", "", f"#{uid} {nazev}"[:200])
+    ukoly_export()
+    return uid, True
+
+
+def ukoly_import(data, user, zdroj="import"):
+    items = data.get("ukoly") if isinstance(data, dict) else data
+    nove = stare = 0
+    for d in items or []:
+        _, n = ukol_zalozit(d, user, zdroj)
+        nove += n
+        stare += (not n)
+    return {"nove": nove, "uz_byly": stare}
+
+
+def ukoly_export():
+    """Pro Clauda (pomocník v HA): všechny neuzavřené a hotové úkoly s daty do /share/danapo_sklad/ukoly_export.json."""
+    try:
+        ids = [r["id"] for r in q("SELECT id FROM ukoly WHERE stav NOT IN ('zapsáno','zrušeno')")]
+        out = {"cas": now(), "ukoly": [ukol_detail(i) for i in ids]}
+        os.makedirs(SHARE, exist_ok=True)
+        tmp = os.path.join(SHARE, "ukoly_export.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, os.path.join(SHARE, "ukoly_export.json"))
+    except Exception as e:  # noqa
+        print("Export úkolů:", e)
+
+
+def ukoly_slozka():
+    """Úkoly od Clauda: JSON soubory ve /share/danapo_sklad/ukoly_import/ se načtou a přesunou do hotove/."""
+    dr = os.path.join(SHARE, "ukoly_import")
+    os.makedirs(os.path.join(dr, "hotove"), exist_ok=True)
+    while True:
+        try:
+            for fn in sorted(os.listdir(dr)):
+                if not fn.endswith(".json"):
+                    continue
+                p = os.path.join(dr, fn)
+                with open(p, encoding="utf-8") as f:
+                    data = json.load(f)
+                r = ukoly_import(data, "Claude", "složka")
+                os.replace(p, os.path.join(dr, "hotove", fn))
+                print("Úkoly ze složky", fn, r)
+        except Exception as e:  # noqa
+            print("Složka úkolů:", e)
+        time.sleep(30)
+
+
+def ukoly_get(h, path, qs):
+    if path == "/api/ukoly":
+        if not qs.get("f"):   # starý tvar (úvodní stránka)
+            return h.send(ukoly_seznam("sklad"))
+        return h.send(ukoly_seznam(qs["f"]))
+    if path == "/api/ukoly/pocty":
+        return h.send(ukoly_pocty())
+    if path == "/api/ukol":
+        u = ukol_detail(int(qs.get("id") or 0))
+        return h.send(u) if u else h.err("Úkol nenalezen", 404)
+    if path == "/api/ukoly/export":
+        st = qs.get("stav")
+        rows = q("SELECT id FROM ukoly" + (" WHERE stav=?" if st else ""), (st,) if st else ())
+        return h.send({"cas": now(), "ukoly": [ukol_detail(r["id"]) for r in rows]})
+    if path == "/api/ukoly/karta":
+        k = (qs.get("code") or "").split("/")[0]
+        return h.send(q("SELECT u.id,u.nazev,u.stav,u.pro FROM ukoly u WHERE stav NOT IN ('zapsáno','zrušeno') AND "
+                        "(u.karta=? OR u.karta LIKE ? OR u.id IN (SELECT ukol FROM ukoly_radky WHERE product=? OR product LIKE ?))",
+                        (k, k + "/%", k, k + "/%")))
+    return None
+
+
+def ukoly_post(h, path, d, user):
+    if path == "/api/ukol":
+        uid, _ = ukol_zalozit(d, user)
+        return h.send({"ok": True, "id": uid})
+    if path == "/api/ukoly/import":
+        return h.send(ukoly_import(d, user))
+    if path == "/api/ukol/hotovo":   # starý tvar
+        d["stav"] = "hotovo"
+        path = "/api/ukol/stav"
+    if path == "/api/ukol/stav":
+        uid = int(d["id"])
+        st = d.get("stav")
+        if st not in UKOL_STAVY:
+            return h.err("Neznámý stav")
+        u = q1("SELECT * FROM ukoly WHERE id=?", (uid,))
+        if not u:
+            return h.err("Úkol nenalezen")
+        vys = d.get("vysledek")
+        if st == "dotaz" and not (vys or u.get("vysledek") or "").strip():
+            return h.err("Napiš do poznámky, co nesedí nebo na co se ptáš.")
+        ex("UPDATE ukoly SET stav=?, vysledek=COALESCE(?,vysledek), done=?, done_ts=?, done_user=?, upraveno=?, upravil=? WHERE id=?",
+           (st, vys, 1 if st in ("hotovo", "zapsáno", "zrušeno") else 0, now() if st in ("hotovo", "zapsáno") else u.get("done_ts"),
+            user if st in ("hotovo", "zapsáno") else u.get("done_user"), now(), user, uid))
+        log(user, "ukol", u.get("karta") or "", 0, u.get("stav") or "", st, f"#{uid} {u.get('nazev') or ''}"[:200])
+        ukoly_export()
+        return h.send({"ok": True})
+    if path == "/api/ukol/upravit":
+        uid = int(d["id"])
+        sets, args = [], []
+        for k in ("nazev", "popis", "pro", "termin", "vysledek", "karta"):
+            if k in d:
+                if k == "pro" and d[k] not in UKOL_PRO:
+                    continue
+                sets.append(f"{k}=?")
+                args.append(d[k])
+        if "sloupce" in d:
+            sets.append("sloupce=?")
+            args.append(json.dumps(d["sloupce"], ensure_ascii=False))
+        if sets:
+            ex(f"UPDATE ukoly SET {', '.join(sets)}, upraveno=?, upravil=? WHERE id=?", (*args, now(), user, uid))
+            ukoly_export()
+        return h.send(ukol_detail(uid))
+    if path == "/api/ukol/radek":
+        r = q1("SELECT * FROM ukoly_radky WHERE id=?", (int(d["id"]),))
+        if not r:
+            return h.err("Řádek nenalezen")
+        data = json.loads(r["data"] or "{}")
+        data[d["k"]] = d.get("v", "")
+        ex("UPDATE ukoly_radky SET data=?, ts=?, user=? WHERE id=?", (json.dumps(data, ensure_ascii=False), now(), user, r["id"]))
+        ex("UPDATE ukoly SET stav='rozpracovaný', upraveno=?, upravil=? WHERE id=? AND stav='otevřený'", (now(), user, r["ukol"]))
+        ukoly_export()
+        return h.send({"ok": True})
+    if path == "/api/ukol/radek/novy":
+        uid = int(d["ukol"])
+        code = (d.get("product") or "").strip()
+        n = (q1("SELECT MAX(poradi) m FROM ukoly_radky WHERE ukol=?", (uid,)) or {}).get("m")
+        rid = ex("INSERT INTO ukoly_radky(ukol,poradi,product,data,ts,user) VALUES(?,?,?,?,?,?)",
+                 (uid, (n or 0) + 1, code, json.dumps(d.get("data") or {}, ensure_ascii=False), now(), user))
+        ukoly_export()
+        return h.send({"ok": True, "id": rid})
+    if path == "/api/ukol/radek/smazat":
+        ex("DELETE FROM ukoly_radky WHERE id=?", (int(d["id"]),))
+        ukoly_export()
+        return h.send({"ok": True})
+    return None
+
+
+
 if __name__ == "__main__":
     threading.Thread(target=background, daemon=True).start()
     threading.Thread(target=feed_smycka, daemon=True).start()
+    threading.Thread(target=ukoly_slozka, daemon=True).start()
+    ukoly_export()
     print(f"Sklad DANAPO běží na portu {PORT}, data: {DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

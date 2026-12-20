@@ -114,6 +114,10 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 textarea.inl.nazev{field-sizing:content;min-height:1.3em;font-size:18px;font-weight:700;resize:none;overflow:hidden;line-height:1.3;white-space:pre-wrap;word-break:break-word}
 .aireq{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px;background:#fff}
 .aireq>summary{cursor:pointer;list-style:revert}
+.uktbl th.vyp{background:#fff3c4}.uktbl td.vyp{background:#fffbe6}.uktbl td.vyp input{width:100%;min-width:90px;box-sizing:border-box;padding:7px;border:1px solid #e0c060;border-radius:6px;background:#fff;font:inherit}
+.ukkarta{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.ukkarta .vyp input{width:100%;box-sizing:border-box;padding:9px;border:1px solid #e0c060;border-radius:6px;background:#fffbe6;font:inherit}.ukkarta .vyp input.ulozeno{border-color:var(--ok);background:var(--okbg)}
+.uktbl td.vyp input.ulozeno{border-color:var(--ok);background:var(--okbg)}
+#side .badge{background:var(--bad);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}#side .badge:empty{display:none}
 .inl.chg{background:#fff6d6;border-color:#e0a800}
 #zmbar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#1f2937;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
 </style>
@@ -131,6 +135,7 @@ textarea.inl.nazev{field-sizing:content;min-height:1.3em;font-size:18px;font-wei
   <a data-v="zarazeni" onclick="go('zarazeni')">📦 Zařadit bednu</a>
   <a data-v="mapa" onclick="go('mapa')">🗺️ Mapa skladu</a>
   <a data-v="vychystani" onclick="go('vychystani')">🧺 Vychystávání</a>
+  <a data-v="ukoly" onclick="go('ukoly')">📋 Úkoly <b class="badge"></b></a>
   <div class="sep"></div>
   <a data-v="shoptet" onclick="go('shoptet')">🔁 K zápisu do Shoptetu</a>
   <a data-v="historie" onclick="go('historie')">🕘 Historie</a>
@@ -233,7 +238,7 @@ function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch();
     if(view==='home') window._hist=[{view,arg}]; else if(!same) h.push({view,arg}); if(h.length>30) h.shift();
     if(!same&&!window._pop){ try{ history.pushState({sklad:1},''); }catch(e){} } window._pop=false; }
   $('.scan').style.display=(view==='hledat')?'none':''; const _prev=(S.view!==view)?{view:S.view,arg:S.arg}:S.prev;
-  $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
+  $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni')||((view==='ukol'||view==='ukolNovy')&&a.dataset.v==='ukoly'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); ukBadge(); return pr; }
 
 const VIEWS={
 async home(){
@@ -241,8 +246,8 @@ async home(){
   const me=await api('api/me');
   const nez=(await api('api/boxes?kind=nezarazena')).filter(b=>b.kusu>0||b.created_by!=='Shoptet');
   const pend=await api('api/pending');
-  const uk=await api('api/ukoly');
-  window._ukolyHtml=uk.length?`<div class="card"><h2>📋 Úkoly (${uk.length})</h2>${uk.map(u=>`<div class="row"><div class="grow">${esc(u.text)}<div class="mut">${esc(u.ts)} · ${esc(u.user)}${u.box?` · <a href="#" onclick="event.preventDefault();go('bedna','${esc(u.box)}')">${esc(u.box)}</a>`:''}</div></div><button class="btn small ok" onclick="api('api/ukol/hotovo',{id:${u.id}}).then(()=>go('home'))">Hotovo</button></div>`).join('')}</div>`:'';
+  const uk=await api('api/ukoly?f=sklad');
+  window._ukolyHtml=uk.length?`<div class="card"><h2 style="cursor:pointer" onclick="go('ukoly')">📋 Úkoly ve skladu (${uk.length}) <span class="mut" style="font-size:14px;font-weight:400">– zobrazit všechny ›</span></h2>${uk.slice(0,5).map(u=>`<div class="row" style="cursor:pointer" onclick="go('ukol',${u.id})"><div class="grow">${esc(u.nazev||u.text)} ${ukStav(u.stav)}<div class="mut">${u.karta?esc(u.karta)+' · ':''}${u.termin?'termín '+esc(ukDatum(u.termin))+' · ':''}${esc(u.user)}${u.postup?` · vyplněno ${u.postup.vyplneno}/${u.postup.radku}`:''}</div></div><span style="font-size:20px">›</span></div>`).join('')}</div>`:'';
   if(PC()){
     const hist=(await api('api/history')).slice(0,12);
     $('#view').innerHTML=`${me.produktu?'':'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu.</div>'}${window._ukolyHtml}
@@ -594,6 +599,7 @@ async karta(arg){
        ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
        <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
+       ${!novy?`<div style="margin-top:8px"><button class="btn small sec" onclick="go('ukolNovy',{karta:'${esc(code)}'})">➕ Úkol k této kartě</button> <span id="kukoly"></span></div>`:''}
        ${edit?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block">📷 Přidat fotky<input type="file" accept="image/*" multiple capture="environment" style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')"></label></div>`:''}</div></div></div>`;
   // --- identifikace
   h+=`<div class="sec2"><h3>Identifikace</h3><div class="fgrid">${fld('Výrobce','brand',{list:'dl_vyr'})}${fld('Typové označení (kód značky)','ext_code')}${fld('MPN (číslo dílu)','mpn')}${fld('EAN','ean')}</div></div>`;
@@ -679,6 +685,7 @@ async karta(arg){
   else if(edit) h+=`<div class="grid" style="margin-top:14px"><button class="btn sec" onclick="window._editKarta=null;go('karta','${esc(code)}')">Zrušit</button><button class="btn ok" onclick="ulozUpravu('${esc(code)}')">✔ Uložit změny</button></div>`;
   h+=`</div><datalist id="dl_cat">${meta.kategorie.map(c=>`<option value="${esc(c)}">`).join('')}</datalist><datalist id="dl_vyr">${meta.vyrobci.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
   $('#view').innerHTML=h;
+  if(!novy&&code) api('api/ukoly/karta?code='+encodeURIComponent(code)).then(l=>{ const e=$('#kukoly'); if(e&&l.length) e.innerHTML='Otevřené úkoly: '+l.map(u=>`<a href="#" onclick="event.preventDefault();go('ukol',${u.id})">#${u.id} ${esc(u.nazev)}</a>`).join(', '); }).catch(()=>{});
   window.nq=d=>{const e=$('#nqty');e.value=Math.max(1,(+e.value||1)+d)};
 },
 
@@ -724,6 +731,86 @@ async historie(){
    <td>${!h.undone&&['prijem','zarazeni','naskladneni'].includes(h.action)?`<button class="btn small sec" onclick="undo(${h.id})">Vrátit</button>`:''}</td></tr>`).join('')}</table></div>`;
 },
 
+async ukoly(arg){
+  const f=(arg&&arg.f)||'sklad';
+  setTitle('Úkoly');
+  const [rows,poc]=await Promise.all([api('api/ukoly?f='+f),api('api/ukoly/pocty')]);
+  const tab=(k,t)=>`<button class="btn small ${k===f?'':'sec'}" onclick="go('ukoly',{f:'${k}'})">${t}${poc[k]!=null?` <b>${poc[k]}</b>`:''}</button>`;
+  $('#view').innerHTML=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tab('sklad','📦 Ve skladu')}${tab('david','👤 Pro Davida')}${tab('claude','🤖 Pro Clauda')}${tab('hotove','✔ Hotové')}
+     <span style="flex:1"></span><button class="btn small ok" onclick="go('ukolNovy',{})">➕ Nový úkol</button></div>
+   <div class="mut" style="margin-bottom:8px">${{sklad:'Úkoly pro kohokoli ve skladu – vezmi si kterýkoli, otevři a vyplň žlutá pole.',david:'Úkoly pro Davida (administrace) a dotazy ze skladu.',claude:'Hotové úkoly, jejichž výsledky Claude zapíše do Shoptetu, a úkoly přímo pro Clauda.',hotove:'Hotové, zapsané a zrušené úkoly.'}[f]}</div>
+   <div class="card">${rows.map(u=>`<div class="row" style="cursor:pointer" onclick="go('ukol',${u.id})"><div class="grow">
+      <div><b>${esc(u.nazev||u.text)}</b> ${ukStav(u.stav)}${u.pro!=='sklad'?` <span class="pill">${esc(u.pro)}</span>`:''}</div>
+      <div class="mut">#${u.id}${u.karta?` · ${esc(u.karta)}`:''}${u.box?` · ${esc(u.box)}`:''} · zadal ${esc(u.user)} ${esc((u.ts||'').slice(0,10))}${u.termin?` · termín <b>${esc(ukDatum(u.termin))}</b>`:''}${u.postup?` · vyplněno ${u.postup.vyplneno}/${u.postup.radku}`:''}</div></div>
+      <span style="font-size:20px">›</span></div>`).join('')||'<div class="mut">Žádné úkoly. 🎉</div>'}</div>`;
+},
+async ukol(id){
+  setTitle('Úkol #'+id);
+  const u=await api('api/ukol?id='+id); window._U=u;
+  const cols=u.sloupce||[], vyp=cols.filter(c=>c.vypln);
+  onScanHandler=async v=>{ const r=await api('api/scan?code='+encodeURIComponent(v)); const kod=r.code||v;
+    const tr=document.querySelector(`[data-p="${CSS.escape(kod)}"]`);
+    if(tr){ tr.scrollIntoView({block:'center'}); const i=tr.querySelector('input'); if(i) i.focus(); tr.style.outline='3px solid var(--pri)'; setTimeout(()=>tr.style.outline='',2500); return; }
+    if(r.typ==='zbozi'&&confirm(`${kod} v úkolu není. Přidat ho jako nový řádek?`)){ await api('api/ukol/radek/novy',{ukol:id,product:kod}); return go('ukol',id); }
+    throw new Error(`${kod} v tomto úkolu není.`); };
+  const back=(window._hist.length>1)?`<button class="btn small sec" onclick="zpet()">‹ Zpět</button> `:'';
+  const pro=[['sklad','kdokoli ve skladu'],['David','David'],['Claude','Claude']].map(([p,t])=>`<option value="${p}" ${p===u.pro?'selected':''}>${t}</option>`).join('');
+  let h=`${back}<div class="card" style="margin-top:8px">
+    <h2 style="margin-top:0">${esc(u.nazev||u.text)} ${ukStav(u.stav)}</h2>
+    <div class="mut">#${u.id} · zadal ${esc(u.user)} ${esc((u.ts||'').slice(0,16))}${u.upravil?` · naposledy ${esc(u.upravil)} ${esc((u.upraveno||'').slice(0,16))}`:''}</div>
+    <div class="fgrid" style="margin-top:8px">
+      <div class="f"><label>Pro koho</label><select onchange="ukUpr(${id},{pro:this.value})">${pro}</select></div>
+      <div class="f"><label>Termín</label><input type="date" value="${esc(u.termin||'')}" onchange="ukUpr(${id},{termin:this.value})"></div>
+      ${u.karta?`<div class="f"><label>Karta</label><div class="v"><a href="#" onclick="event.preventDefault();go('karta','${esc(u.karta)}')">${esc(u.karta)}</a> <span class="mut">${esc(u.karta_nazev||'')}</span></div></div>`:''}
+      ${u.box?`<div class="f"><label>Bedna</label><div class="v"><a href="#" onclick="event.preventDefault();go('bedna','${esc(u.box)}')">${esc(u.box)}</a></div></div>`:''}
+    </div>
+    ${u.popis?`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#f8fafc;border-radius:8px">${esc(u.popis)}</div>`:''}</div>`;
+  if(u.radky.length||cols.length){
+    const bunka=(r,c)=>c.vypln?`<input value="${esc(r.data[c.k]??'')}" onchange="ukPole(${r.id},'${esc(c.k)}',this)">`:esc(r.data[c.k]??'');
+    const odkaz=r=>r.product?`<a href="#" onclick="event.preventDefault();go('karta','${esc(r.product)}')" class="code">${esc(r.product)}</a>${r.variant||r.nazev?`<div class="mut" style="font-size:12px">${esc(r.variant||r.nazev)}</div>`:''}`:'<span class="mut">–</span>';
+    if(!PC()) h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit</h3>${u.radky.map(r=>`<div class="ukkarta" data-p="${esc(r.product)}"><div style="display:flex;justify-content:space-between"><div>${odkaz(r)}</div><button class="cp" onclick="ukSmazRadek(${r.id},${id})">✕</button></div>
+       ${cols.map(c=>`<div class="${c.vypln?'vyp':''}" style="margin-top:4px"><label class="mut" style="font-size:12px">${esc(c.n)}</label><div>${bunka(r,c)}</div></div>`).join('')}</div>`).join('')}
+     <div class="manual" style="margin-top:8px"><input id="ukadd" placeholder="Přidat řádek – kód zboží"><button class="btn small sec" onclick="ukPridej(${id})">➕</button></div></div>`;
+    else h+=`<div class="card"><h3 style="margin-top:0">Co vyplnit ${vyp.length?'<span class="mut" style="font-weight:400">– žlutá pole se ukládají sama</span>':''}</h3><div style="overflow-x:auto"><table class="tbl uktbl"><tr><th>Zboží</th>${cols.map(c=>`<th${c.vypln?' class="vyp"':''}>${esc(c.n)}</th>`).join('')}<th></th></tr>
+     ${u.radky.map(r=>`<tr data-p="${esc(r.product)}"><td style="min-width:140px">${r.product?`<a href="#" onclick="event.preventDefault();go('karta','${esc(r.product)}')" class="code">${esc(r.product)}</a>${r.variant||r.nazev?`<div class="mut" style="font-size:12px">${esc(r.variant||r.nazev)}</div>`:''}`:'<span class="mut">–</span>'}</td>
+       ${cols.map(c=>c.vypln?`<td class="vyp"><input value="${esc(r.data[c.k]??'')}" onchange="ukPole(${r.id},'${esc(c.k)}',this)"></td>`:`<td style="font-size:14px">${esc(r.data[c.k]??'')}</td>`).join('')}
+       <td><button class="cp" title="Odebrat řádek" onclick="ukSmazRadek(${r.id},${id})">✕</button></td></tr>`).join('')}</table></div>
+     <div class="manual" style="margin-top:8px"><input id="ukadd" placeholder="Přidat řádek – kód zboží"><button class="btn small sec" onclick="ukPridej(${id})">➕ Přidat</button></div></div>`;
+  }
+  h+=`<div class="card"><h3 style="margin-top:0">Poznámka / výsledek</h3>
+    <textarea id="ukvys" rows="3" style="width:100%;box-sizing:border-box" placeholder="Co jsi zjistil, co nejde zjistit, na co se ptáš…" onchange="ukUpr(${id},{vysledek:this.value},true)">${esc(u.vysledek||'')}</textarea>
+    <div class="grid" style="margin-top:10px">
+     ${['otevřený','rozpracovaný','dotaz'].includes(u.stav)?`<button class="btn ok" onclick="ukStavNastav(${id},'hotovo')">✔ Hotovo</button><button class="btn sec" onclick="ukStavNastav(${id},'dotaz')">❓ Nesedí to / dotaz na Davida</button>`:''}
+     ${u.stav==='hotovo'?`<button class="btn ok" onclick="ukStavNastav(${id},'zapsáno')">✔ Zapsáno do Shoptetu – uzavřít</button>`:''}
+     ${!['otevřený','rozpracovaný'].includes(u.stav)?`<button class="btn sec" onclick="ukStavNastav(${id},'otevřený')">↩ Vrátit do práce</button>`:''}
+     ${!['zrušeno','zapsáno'].includes(u.stav)?`<button class="btn sec" onclick="if(confirm('Zrušit úkol?'))ukStavNastav(${id},'zrušeno')">Zrušit úkol</button>`:''}
+    </div></div>`;
+  $('#view').innerHTML=h;
+},
+async ukolNovy(arg){
+  setTitle('Nový úkol');
+  arg=arg||{};
+  const PRESETY=[['ks','Skutečně ks'],['pozice','Pozice'],['rozmery','Rozměry š×v×h (cm)'],['vaha','Váha (kg)'],['ean','EAN'],['pozn','Poznámka']];
+  onScanHandler=async v=>{ const r=await api('api/scan?code='+encodeURIComponent(v)); const t=$('#unr'); t.value=(t.value.trim()?t.value.trim()+'\n':'')+(r.code||v); };
+  $('#view').innerHTML=`<div class="card">
+    <div class="f"><label>Co je potřeba udělat (název)</label><input id="unn" style="width:100%;font-size:18px" placeholder="např. Zkontrolovat napětí cívek" value="${esc(arg.nazev||'')}"></div>
+    <div class="fgrid" style="margin-top:8px">
+      <div class="f"><label>Pro koho</label><select id="unp"><option value="sklad">kdokoli ve skladu</option><option>David</option><option>Claude</option></select></div>
+      <div class="f"><label>Termín (nepovinné)</label><input id="unt" type="date"></div>
+      <div class="f"><label>Karta (nepovinné)</label><input id="unk" value="${esc(arg.karta||'')}" placeholder="kód nebo naskenuj"></div>
+    </div>
+    <div class="f" style="margin-top:8px"><label>Popis / návod</label><textarea id="und" rows="4" style="width:100%;box-sizing:border-box" placeholder="Co přesně udělat, kde to je, na co dát pozor…"></textarea></div>
+    <details style="margin-top:10px" ${arg.karta?'':''}><summary><b>Tabulka k vyplnění</b> <span class="mut">(nepovinné – když se má něco zjistit u víc kusů/variant)</span></summary>
+      <div class="mut" style="margin:6px 0">Kódy zboží – každý na řádek (nebo je naskenuj):</div>
+      <textarea id="unr" rows="4" style="width:100%;box-sizing:border-box" placeholder="62884/1&#10;62884/2"></textarea>
+      <div class="mut" style="margin:6px 0">Co se má vyplnit (žlutá pole):</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">${PRESETY.map(([k,n])=>`<label><input type="checkbox" class="unc" data-k="${k}" data-n="${esc(n)}"> ${esc(n)}</label>`).join('')}</div>
+      <input id="unvl" style="margin-top:6px;width:100%" placeholder="Další sloupce, oddělené čárkou (např. Napětí cívky, Kontakty)">
+    </details>
+    <div class="grid" style="margin-top:12px"><button class="btn ok" onclick="ukUlozNovy()">✔ Založit úkol</button></div></div>`;
+  $('#unn').focus();
+},
+
 async nastaveni(){
   setTitle('Nastavení a data');
   const me=await api('api/me');
@@ -731,6 +818,8 @@ async nastaveni(){
    <p>Načteno ${fmt(me.produktu)} kódů zboží. Poslední import: ${esc(me.last_import||'nikdy')}.</p>
    <p class="mut">Nahraj export produktů ze Shoptetu (CSV nebo XLSX). Potřebné sloupce: code, name, ean, weight, width, height, depth, stock:… a stockLocation:… (pozice). Prázdné hodnoty nic nemažou.</p>
    <input type="file" id="f" accept=".csv,.xls,.xlsx"> <button class="btn small" onclick="upload()">Nahrát</button>
+   <h3>Úkoly – import</h3><p class="mut">Soubor úkolů od Clauda (JSON). Úkoly, které už v aplikaci jsou, se nezdvojí.</p>
+   <input type="file" id="ukf" accept=".json"> <button class="btn small" onclick="ukolyImport()">Načíst úkoly</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
    </div>
    <div class="card"><h2>🖨 Tiskárny štítků (Zebra)</h2><div id="tisk">…</div>
@@ -1003,6 +1092,30 @@ function vazDel(code,k,c){ zm(code,k,vazAkt(code,k).map(x=>x.code).filter(x=>x!=
 const cis=x=>x==null?'':String(x).replace(/^(-?\d+)\.0+$/,'$1');
 function popisCmd(code,c){ const ed=$('#desc_ed'); ed.focus(); const [cmd,arg]=c.split(':'); document.execCommand(cmd,false,arg||null);
   zm(code,'description',ed.innerHTML,ed); $('#desc_html').value=ed.innerHTML; }
+const UKSTAV={'otevřený':'','rozpracovaný':'warn','dotaz':'bad','hotovo':'ok','zapsáno':'ok','zrušeno':''};
+function ukStav(s){ return `<span class="pill ${UKSTAV[s]||''}">${esc(s||'')}</span>`; }
+function ukDatum(d){ const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(d||''); return m?`${+m[3]}. ${+m[2]}.`:d; }
+async function ukUpr(id,o,tiche){ try{ await api('api/ukol/upravit',Object.assign({id},o)); if(!tiche) msg('✔ Uloženo'); }catch(e){msg(esc(e.message),'bad')} }
+async function ukPole(rid,k,el){ try{ await api('api/ukol/radek',{id:rid,k,v:el.value}); el.classList.add('ulozeno'); setTimeout(()=>el.classList.remove('ulozeno'),1200);}catch(e){msg(esc(e.message),'bad')} }
+async function ukStavNastav(id,st){ const v=$('#ukvys')?$('#ukvys').value:undefined;
+  if(st==='hotovo'){ const prazdne=[...document.querySelectorAll('.uktbl td.vyp input, .ukkarta .vyp input')].filter(i=>!i.value.trim()).length;
+    if(prazdne&&!confirm(`${prazdne} žlutých polí je prázdných. Přesto označit jako hotové? (Co nejde zjistit, napiš do poznámky.)`)) return; }
+  try{ await api('api/ukol/stav',{id,stav:st,vysledek:v}); msg(st==='dotaz'?'✔ Posláno Davidovi':'✔ Úkol: '+st); go('ukoly',{f:st==='zapsáno'||st==='zrušeno'?'hotove':'sklad'}); }catch(e){msg(esc(e.message),'bad')} }
+async function ukPridej(id){ const v=$('#ukadd').value.trim(); if(!v) return; await api('api/ukol/radek/novy',{ukol:id,product:v}); go('ukol',id); }
+async function ukSmazRadek(rid,id){ if(!confirm('Odebrat řádek z úkolu?')) return; await api('api/ukol/radek/smazat',{id:rid}); go('ukol',id); }
+async function ukUlozNovy(){
+  const nazev=$('#unn').value.trim(); if(!nazev) return msg('Napiš, co je potřeba udělat.','bad');
+  const sl=[...document.querySelectorAll('.unc:checked')].map(c=>({k:c.dataset.k,n:c.dataset.n,vypln:true}));
+  $('#unvl').value.split(',').map(x=>x.trim()).filter(Boolean).forEach((n,i)=>sl.push({k:'v'+i,n,vypln:true}));
+  const kody=$('#unr').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);
+  const karta=$('#unk').value.trim();
+  const radky=(kody.length?kody:(sl.length&&karta?[karta]:[])).map(product=>({product,data:{}}));
+  try{ const r=await api('api/ukol',{nazev,pro:$('#unp').value,termin:$('#unt').value,karta,popis:$('#und').value,sloupce:sl,radky});
+    msg('✔ Úkol založen'); go('ukol',r.id);}catch(e){msg(esc(e.message),'bad')}
+}
+async function ukolyImport(){ const f=$('#ukf').files[0]; if(!f) return msg('Vyber soubor.','bad');
+  try{ const r=await api('api/ukoly/import',JSON.parse(await f.text())); msg(`✔ Načteno ${r.nove} úkolů`+(r.uz_byly?` (${r.uz_byly} už v aplikaci bylo)`:'')); }catch(e){msg(esc(e.message),'bad')} }
+async function ukBadge(){ try{ const p=await api('api/ukoly/pocty'); const a=document.querySelector('#side a[data-v="ukoly"] b'); if(a) a.textContent=p.sklad?p.sklad:''; }catch(e){} }
 function galSel(el){ const m=$('#galMain'); if(m) m.src=el.src; el.closest('.th2').querySelectorAll('img').forEach(i=>i.classList.toggle('act',i===el)); }
 function autoH(el){ el.style.height='auto'; el.style.height=el.scrollHeight+'px'; }
 function zm(code,k,v,el){ const Z=window._ZM=window._ZM||{}; (Z[code]=Z[code]||{})[k]=v; if(el) el.classList.add('chg'); zmBar(); }

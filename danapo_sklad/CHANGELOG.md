@@ -1,3 +1,10 @@
+## 0.18.0
+- Nová karta **📋 Úkoly** (náhrada Excelu „Úkoly sklad“): záložky Ve skladu (pro kohokoli) / Pro Davida / Pro Clauda / Hotové, počet otevřených úkolů v menu.
+- Úkol: název, popis/návod, pro koho, termín, karta; tabulka zboží se žlutými poli k vyplnění (ukládají se samy), poznámka/výsledek, tlačítka Hotovo / Nesedí to – dotaz na Davida / Zapsáno / Vrátit / Zrušit. Na mobilu se řádky zobrazí jako kartičky.
+- Sken v úkolu skočí na řádek se zbožím (nebo ho nabídne přidat).
+- Nový úkol z menu i z karty produktu („➕ Úkol k této kartě“); na kartě se ukazují její otevřené úkoly.
+- Import úkolů od Clauda: Nastavení → Úkoly – import (JSON), nebo složka /share/danapo_sklad/ukoly_import/; export stavu do /share/danapo_sklad/ukoly_export.json.
+
 ## 0.17.8
 - Příjem do bedny: štítek bedny se pozná i jako „15“, „Bedna 15“, „N-15“ nebo „N-015“ (dřív se číslo 15 bralo jako kód zboží a příjem nereagoval). Když bedna v aplikaci ještě není, nabídne její založení. Číslo bedny jde i napsat ručně.
 
