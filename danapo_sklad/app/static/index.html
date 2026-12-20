@@ -603,7 +603,8 @@ async karta(arg){
        <div class="f"><label>Kolik kusů (prázdné = všechny)</label><input id="opqty" inputmode="decimal"></div></div>
        <label style="display:block;margin-top:6px"><input type="checkbox" id="opuk"> vytvořit úkol „přepočítat původní místo“</label>
        <button class="btn small ok" style="margin-top:6px" onclick="opravPozici('${esc(code)}')">Opravit pozici</button></details>
-     <div style="margin-top:8px"><button class="btn small sec" disabled title="po nastavení tiskáren">🖨 Tisk štítku (brzy)</button></div></div>`;
+     <div class="manual" style="margin-top:10px"><span style="align-self:center">🖨 Štítků:</span><input id="tks" type="number" min="1" value="1" style="max-width:80px;flex:0 0 80px">
+       <button class="btn small" onclick="tiskStitku('${esc(code)}',+$('#tks').value||1)">Tisk štítku ${esc(code)}</button></div></div>`;
   // --- popis
   h+=`<div class="sec2"><h3>Popis</h3><div class="fgrid">${fld('Krátký popis','short_desc',{area:1})}</div>
      ${nav._popis?`<details style="margin-top:6px"><summary>Náhled popisu od pomocníka</summary><div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px">${nav._popis}</div></details>`:''}
@@ -639,7 +640,7 @@ async shoptet(){
 async historie(){
   setTitle('Historie');
   const rows=await api('api/history');
-  const nazvy={presun_pozice:'Oprava pozice',nenalezeno:'Není skladem',nova_karta:'Nová karta',uprava:'Úprava karty',dohledat:'Dohledání',naskladneni:'Naskladnění',vychystani:'Vychystání',uzivatel:'Uživatel',prijem:'Příjem',zarazeni:'Zařazení',vraceno:'Vráceno',nova_bedna:'Nová bedna',rozmery:'Rozměry'};
+  const nazvy={tisk:'Tisk štítku',presun_pozice:'Oprava pozice',nenalezeno:'Není skladem',nova_karta:'Nová karta',uprava:'Úprava karty',dohledat:'Dohledání',naskladneni:'Naskladnění',vychystani:'Vychystání',uzivatel:'Uživatel',prijem:'Příjem',zarazeni:'Zařazení',vraceno:'Vráceno',nova_bedna:'Nová bedna',rozmery:'Rozměry'};
   $('#view').innerHTML=`<div class="card"><table><tr><th>Kdy / kdo</th><th>Co</th><th>Zboží</th><th>Odkud → kam</th><th></th></tr>
    ${rows.map(h=>`<tr style="${h.undone?'opacity:.45;text-decoration:line-through':''}"><td class="mut">${esc(h.ts)}<br><b>${esc(h.user)}</b>${h.ha_user&&h.ha_user!==h.user?` <span title="účet HA">(${esc(h.ha_user)})</span>`:''}</td><td>${nazvy[h.action]||h.action}</td>
    <td class="code">${esc(h.product)} ${h.qty?'· '+fmt(h.qty)+' ks':''}</td><td class="code">${esc(h.src||'')} → ${esc(h.dst||'')}</td>
@@ -655,10 +656,16 @@ async nastaveni(){
    <input type="file" id="f" accept=".csv,.xls,.xlsx"> <button class="btn small" onclick="upload()">Nahrát</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
    </div>
+   <div class="card"><h2>🖨 Tiskárny štítků (Zebra)</h2><div id="tisk">…</div>
+     <div class="fgrid" style="margin-top:8px"><div class="f"><label>Název</label><input id="tnaz" placeholder="Doma / Sklad / Kancelář"></div>
+       <div class="f"><label>IP adresa</label><input id="tip" placeholder="10.0.2.254"></div>
+       <div class="f"><label>Rozlišení</label><select id="tdpi"><option>203</option><option>300</option></select></div>
+       <div class="f"><label>Štítek (mm)</label><input id="tsz" value="40x20"></div></div>
+     <button class="btn small ok" style="margin-top:6px" onclick="addTisk()">Přidat tiskárnu</button></div>
    <div class="card"><h2>Uživatelé skladu</h2><div id="users">…</div>
      <div class="manual"><input id="newuser" placeholder="jméno nového kolegy"><button class="btn small ok" onclick="addUser()">Přidat</button></div></div>
    <div class="card"><h2>Chybné pozice ve Shoptetu</h2><p class="mut">Hodnoty v poli „Pozice“ (sklad Pozice 1 / 2), které nejsou místem ve skladu (např. 0 nebo kód produktu). Oprav je v Shoptetu na tvar B-1-4-D(5).</p><div id="chyby">načítám…</div></div>`;
-  renderUsers(await api('api/users'));
+  renderUsers(await api('api/users')); renderTisk(await api('api/tiskarny'));
   const pm=await api('api/prehled_mist');
   $('#chyby').insertAdjacentHTML('beforebegin',`<p>Místa ve skladu ze Shoptetu: <b>${pm.bedny}</b> beden, <b>${pm.police}</b> polic, <b>${pm.supliky}</b> šuplíků${pm.ukazka_supliku.length?' ('+pm.ukazka_supliku.map(esc).join(', ')+'…)':''}.</p>`);
   const ch=await api('api/chybne_pozice');
@@ -699,6 +706,18 @@ async function newUnsorted(){
   const b=await api('api/box/new',{kind:'nezarazena'});
   await go('prijem',{box:b.code});
   msg(`Založena bedna <span class="code">${esc(b.code)}</span> – napiš na ni tento kód (štítek BX:${esc(b.code)}). Teď skenuj zboží.`);
+}
+function renderTisk(ts){ $('#tisk').innerHTML=ts.map(t=>`<div class="row"><span class="grow">🖨 <b>${esc(t.nazev)}</b> <span class="mut">${esc(t.ip)} · ${t.dpi} dpi · ${t.sirka_mm}×${t.vyska_mm} mm</span></span>
+   <button class="btn small sec" onclick="api('api/tisk',{tiskarna:${t.id},code:'100001/1',ks:1}).then(()=>msg('Zkušební štítek odeslán na ${esc(t.nazev)}.')).catch(e=>msg(esc(e.message),'bad'))">Zkušební štítek</button>
+   <button class="btn small sec" onclick="if(confirm('Odebrat tiskárnu?'))api('api/tiskarny',{smazat:${t.id}}).then(renderTisk)">Odebrat</button></div>`).join('')||'<span class="mut">Žádná tiskárna.</span>'; }
+async function addTisk(){ const sz=($('#tsz').value||'40x20').split(/[x×]/);
+  try{ renderTisk(await api('api/tiskarny',{nazev:$('#tnaz').value,ip:$('#tip').value,dpi:$('#tdpi').value,sirka_mm:sz[0],vyska_mm:sz[1]||20})); }catch(e){msg(esc(e.message),'bad')} }
+async function tiskStitku(code,ks){
+  const ts=await api('api/tiskarny'); if(!ts.length) return msg('Nejdřív přidej tiskárnu v Nastavení.','bad');
+  let tid=localStorage.getItem('tiskarna'); if(!ts.find(t=>String(t.id)===tid)) tid=String(ts[0].id);
+  if(ts.length>1){ const v=prompt('Na kterou tiskárnu?\n'+ts.map((t,i)=>`${i+1} = ${t.nazev}`).join('\n'), String(ts.findIndex(t=>String(t.id)===tid)+1)); if(v===null) return; const t=ts[(+v||1)-1]; if(t) tid=String(t.id); }
+  localStorage.setItem('tiskarna',tid);
+  try{ const r=await api('api/tisk',{tiskarna:+tid,code,ks}); msg(`🖨 ${fmt(ks)}× štítek <span class="code">${esc(code)}</span> → ${esc(r.tiskarna)}`); }catch(e){msg(esc(e.message),'bad')}
 }
 function renderUsers(us){ $('#users').innerHTML=us.map(u=>`<div class="row"><span class="grow">👤 ${esc(u)}</span><button class="btn small sec" onclick="if(confirm('Odebrat uživatele ${esc(u)}? Historie zůstane.'))api('api/users',{name:'${esc(u)}',action:'remove'}).then(renderUsers)">Odebrat</button></div>`).join(''); }
 async function addUser(){ const n=$('#newuser').value.trim(); if(!n) return; renderUsers(await api('api/users',{name:n})); $('#newuser').value=''; }
@@ -794,7 +813,7 @@ async function ulozNovy(){
   const F=window._F; if(!(F.name||'').trim()) return msg('Vyplň název produktu.','bad');
   if(!F.price&&!(F.varianty||[]).some(v=>v.price)&&!confirm('Není vyplněná cena. Uložit i tak?')) return;
   try{ const r=await api('api/novy',{karta:F}); window._F=null; window._navrh=null; window._fotkyNove=[]; await go('karta',r.kody[0]);
-    msg(`✔ Karta uložena: ${r.kody.map(k=>'<span class="code">'+esc(k)+'</span>').join(', ')} – čeká na založení na shopu („K zápisu do Shoptetu“).`);}catch(e){msg(esc(e.message),'bad')}
+    msg(`✔ Karta uložena: ${r.kody.map(k=>'<span class="code">'+esc(k)+'</span>').join(', ')} – čeká na založení na shopu („K zápisu do Shoptetu“). ${r.kody.map(k=>`<button class="btn small" onclick="tiskStitku('${esc(k)}',1)">🖨 ${esc(k)}</button>`).join(' ')}`);}catch(e){msg(esc(e.message),'bad')}
 }
 async function ulozUpravu(code){
   try{ await api('api/karta/uprava',{code,pole:window._E}); window._editKarta=null; await go('karta',code); msg('✔ Změny uloženy – čekají na zápis do Shoptetu.'); }catch(e){msg(esc(e.message),'bad')}
@@ -803,7 +822,7 @@ async function naskladnit(code){
   const qty=+$('#nqty').value||0, dst=$('#ndst').value.trim();
   if(!dst) return msg('Vyplň, kam kusy dáváš.','bad');
   try{ const r=await api('api/naskladnit',{code,qty,dst}); const prev=S.prev; await go('karta',code); S.prev=prev;
-    msg(`✔ Naskladněno ${fmt(qty)} ks do <span class="code">${esc(r.dst)}</span> (Shoptet: ${esc(r.sklad)}) <button class="btn small sec" onclick="undo(${r.history_id})">Vrátit</button>`);}catch(e){msg(esc(e.message),'bad')}
+    msg(`✔ Naskladněno ${fmt(qty)} ks do <span class="code">${esc(r.dst)}</span> (Shoptet: ${esc(r.sklad)}) <button class="btn small" onclick="tiskStitku('${esc(code)}',${qty})">🖨 Tisk ${fmt(qty)}× štítek</button> <button class="btn small sec" onclick="undo(${r.history_id})">Vrátit</button>`);}catch(e){msg(esc(e.message),'bad')}
 }
 async function undo(id){
   if(!confirm('Vrátit tento zápis?')) return;

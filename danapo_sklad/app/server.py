@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.10.3"
+    server_version = "SkladDANAPO/0.11.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -881,6 +881,8 @@ class H(BaseHTTPRequestHandler):
                     with open(fn, encoding="utf-8") as f:
                         return self.send({"hotovo": True, "vysledek": json.load(f)})
                 return self.send({"hotovo": False, "ceka": os.path.isfile(os.path.join(SHARE, "pozadavky", rid + ".json"))})
+            if path == "/api/tiskarny":
+                return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
             if path == "/api/ukoly":
                 return self.send(q("SELECT * FROM ukoly WHERE done=0 ORDER BY id DESC"))
             if path == "/api/vychystani":
@@ -1081,6 +1083,29 @@ class H(BaseHTTPRequestHandler):
                        (now(), user, "prepocet", f"Přepočítat {src} – {code} tam nebyl(o)", src, code))
                 return self.send({"ok": True, "history_id": hid, "dst": dst})
 
+            if path == "/api/tiskarny":
+                if d.get("smazat"):
+                    ex("DELETE FROM tiskarny WHERE id=?", (int(d["smazat"]),))
+                else:
+                    ip = (d.get("ip") or "").strip()
+                    if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
+                        return self.err("Zadej IP adresu tiskárny, např. 10.0.2.254")
+                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm) VALUES(?,?,?,?,?,?)",
+                       ((d.get("nazev") or ip).strip(), ip, int(d.get("port") or 9100), int(d.get("dpi") or 203),
+                        float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20)))
+                return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
+            if path == "/api/tisk":
+                t = q1("SELECT * FROM tiskarny WHERE id=?", (int(d.get("tiskarna") or 0),))
+                if not t:
+                    return self.err("Vyber tiskárnu (Nastavení → Tiskárny)")
+                kody = d.get("kody") or [{"code": d.get("code"), "ks": d.get("ks", 1)}]
+                zpl = "".join(zpl_stitek(k["code"], k.get("ks", 1), t["dpi"], t["sirka_mm"], t["vyska_mm"]) for k in kody if k.get("code"))
+                try:
+                    tisk(t["id"], zpl)
+                except OSError as e:
+                    return self.err(f"Tiskárna {t['nazev']} ({t['ip']}) neodpovídá: {e}")
+                log(user, "tisk", ",".join(k["code"] for k in kody if k.get("code")), sum(float(k.get("ks", 1)) for k in kody), "", t["nazev"], "")
+                return self.send({"ok": True, "tiskarna": t["nazev"]})
             if path == "/api/ukol":
                 ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
                    (now(), user, d.get("typ", "jine"), d.get("text", ""), d.get("box", ""), d.get("product", "")))
@@ -1337,6 +1362,8 @@ IGNOROVAT_OBJ = {"2588800952"}   # interní (návratové štítky)
 CON.executescript("""
 CREATE TABLE IF NOT EXISTS orders(code TEXT PRIMARY KEY, order_id TEXT, date TEXT, status TEXT, paid INTEGER,
   shipping TEXT, billing TEXT, items TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCREMENT, nazev TEXT, ip TEXT, port INTEGER DEFAULT 9100,
+  dpi INTEGER DEFAULT 203, sirka_mm REAL DEFAULT 40, vyska_mm REAL DEFAULT 20);
 CREATE TABLE IF NOT EXISTS ukoly(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, typ TEXT, text TEXT,
   box TEXT, product TEXT, done INTEGER DEFAULT 0, done_ts TEXT, done_user TEXT);
 CREATE TABLE IF NOT EXISTS picks(id INTEGER PRIMARY KEY AUTOINCREMENT, order_code TEXT, idx INTEGER, product TEXT,
@@ -1592,6 +1619,41 @@ def karta(code):
     fd = os.path.join(SHARE, "fotky", base)
     hlavni["fotky_nove"] = sorted(os.listdir(fd)) if os.path.isdir(fd) else []
     return hlavni
+
+
+# ---------------------------------------------------------------- tisk štítků (Zebra, ZPL přes síť)
+import socket
+
+
+def zpl_stitek(code, ks=1, dpi=203, w_mm=40, h_mm=20):
+    """Štítek: čárový kód (Code 128) přes šířku + pod ním velké číslo kódu."""
+    d = dpi / 25.4
+    W, H = int(w_mm * d), int(h_mm * d)
+    code = re.sub(r"[\^~]", "", code)
+    # odhad šířky Code 128 v automatickém režimu (dvojice číslic se kódují jedním znakem)
+    znaku, i = 0, 0
+    for m in re.finditer(r"\d{4,}|.", code):
+        t = m.group(0)
+        znaku += (len(t) // 2 + len(t) % 2 + 1) if len(t) >= 4 else 1
+    moduly = (znaku + 3) * 11 + 13
+    by = 3 if moduly * 3 <= W - 16 else (2 if moduly * 2 <= W - 16 else 1)
+    x = max(0, (W - moduly * by) // 2)
+    bar_h = int(H * 0.52)
+    fh = int(H * 0.30) if len(code) <= 9 else int(H * 0.24)
+    fw = int(fh * (0.8 if len(code) <= 9 else 0.62))
+    return (f"^XA^CI28^PW{W}^LL{H}^LH0,0"
+            f"^FO{x},{int(H*0.06)}^BY{by}^BCN,{bar_h},N,N,N,A^FD{code}^FS"
+            f"^FO0,{int(H*0.06)+bar_h+int(H*0.04)}^A0N,{fh},{fw}^FB{W},1,0,C^FD{code}^FS"
+            f"^PQ{max(1, int(ks))}^XZ")
+
+
+def tisk(tiskarna_id, zpl):
+    t = q1("SELECT * FROM tiskarny WHERE id=?", (int(tiskarna_id),))
+    if not t:
+        raise ValueError("Tiskárna nenalezena")
+    with socket.create_connection((t["ip"], int(t["port"] or 9100)), timeout=6) as sck:
+        sck.sendall(zpl.encode("utf-8"))
+    return t
 
 
 def background():

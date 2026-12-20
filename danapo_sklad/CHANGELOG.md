@@ -1,3 +1,8 @@
+## 0.11.0
+- Tisk štítků na Zebry po síti (ZPL, port 9100): štítek 40×20 mm s čárovým kódem a velkým číslem kódu.
+- Nastavení → Tiskárny (název, IP, 203/300 dpi, rozměr štítku, zkušební štítek).
+- Karta produktu: Tisk štítku (počet kusů); po naskladnění a po uložení nové karty tlačítko pro tisk.
+
 ## 0.10.3
 - K zápisu do Shoptetu: tlačítko ✔ u každého řádku (označit jako zapsaný jen jeden).
 
