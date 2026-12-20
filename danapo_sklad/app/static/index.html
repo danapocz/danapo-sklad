@@ -586,6 +586,17 @@ async karta(arg){
      <button class="btn small sec" onclick="_F.varianty.push({});go('karta',S.arg)">+ Přidat variantu</button></div>`; }
   else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
      ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
+  // --- hromadně: pozice + štítky
+  if(!novy){ const vv=(p.varianty&&p.varianty.length)?p.varianty:[p];
+    const ks=v=>Math.max(0,(v.st_p1||0)+(v.st_p2||0)+(v.st_unsorted||0));
+    const poz=v=>[...new Set([...(v.kde||[]).map(k=>k.box),(v.loc_p1||''),(v.loc_p2||''),v.loc_un||''].filter(Boolean))].join(', ')||'<b style="color:var(--bad)">bez pozice</b>';
+    h+=`<div class="sec2"><h3>Pozice a štítky – hromadně</h3>
+     <table class="tbl"><tr><th><input type="checkbox" onchange="document.querySelectorAll('.hv').forEach(c=>c.checked=this.checked)" title="vybrat vše"></th><th>Kód</th><th>Varianta</th><th>ks</th><th>Kde je teď</th></tr>
+     ${vv.map(v=>`<tr><td><input type="checkbox" class="hv" value="${esc(v.code)}" data-ks="${ks(v)}" ${vv.length===1||v.code===code?'checked':''}></td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${fmt(ks(v))}</td><td class="mut">${poz(v)}</td></tr>`).join('')}</table>
+     <div class="manual" style="margin-top:8px"><input id="hdst" placeholder="nová pozice pro vybrané: B-2-6-A, B-1-4-D(5), Bedna 15, doma A-…"><button class="btn small ok" onclick="hromadnaPozice('${esc(code)}')">📍 Přesunout vybrané sem</button></div>
+     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+       <button class="btn small" onclick="hromadnyTisk(false)">🖨 Štítky vybraných – 1 ks každé</button>
+       <button class="btn small sec" onclick="hromadnyTisk(true)">🖨 Štítky vybraných – podle počtu kusů</button></div></div>`; }
   // --- logistika
   h+=`<div class="sec2"><h3>Logistika</h3><div class="fgrid">${fld('Šířka cm','w',{num:1})}${fld('Výška cm','h',{num:1})}${fld('Hloubka cm','d',{num:1})}${fld('Váha kg','weight',{num:1})}</div>
      ${!novy?`<label style="display:block;margin-top:8px"><input type="checkbox" ${p.fragile?'checked':''} onchange="api('api/product/flag',{code:'${esc(code)}',fragile:this.checked})"> Křehké</label>`:''}</div>`;
@@ -780,6 +791,24 @@ async function neni(obj,idx,need){
   if(!confirm('Zboží už není (prodáno jinak)?\nPoložka se označí jako chybějící a po stornu objednávky se sklad v Shoptetu vynuluje, aby se kus nevrátil.')) return;
   try{ await api('api/nenalezeno',{order:obj,idx,qty:need}); const y=window.scrollY; await go(S.view,S.arg); window.scrollTo(0,y);
     msg('Označeno jako chybějící. Objednávku stornuj/uprav v Shoptetu – sklad vynuluji po stornu.','warn'); }catch(e){msg(esc(e.message),'bad')}
+}
+const vybrane=()=>[...document.querySelectorAll('.hv:checked')].map(c=>({code:c.value,ks:+c.dataset.ks||0}));
+async function hromadnaPozice(code){
+  const v=vybrane(), dst=($('#hdst').value||'').trim();
+  if(!v.length) return msg('Zaškrtni varianty.','bad'); if(!dst) return msg('Napiš novou pozici.','bad');
+  if(!confirm(`Přesunout všechny kusy ${v.length} vybraných do ${dst}?`)) return;
+  try{ const r=await api('api/hromadna_pozice',{kody:v.map(x=>x.code),dst}); const y=window.scrollY; await go('karta',code); window.scrollTo(0,y);
+    msg(`✔ ${r.vysledek.length} variant → <span class="code">${esc(r.dst)}</span> (${r.vysledek.map(x=>esc(x.code)+': '+fmt(x.ks)+' ks').join(', ')}) <button class="btn small" onclick="hromadnyTisk(false)">🖨 Tisk štítků</button>`);
+  }catch(e){msg(esc(e.message),'bad')}
+}
+async function hromadnyTisk(podleKs){
+  const v=vybrane(); if(!v.length) return msg('Zaškrtni varianty.','bad');
+  const kody=v.map(x=>({code:x.code,ks:podleKs?Math.max(1,x.ks):1})); const n=kody.reduce((a,b)=>a+b.ks,0);
+  if(n>20&&!confirm(`Vytisknout ${n} štítků?`)) return;
+  const ts=(await api('api/tiskarny')).filter(t=>(t.druh||'zbozi')==='zbozi'); if(!ts.length) return msg('Nejdřív přidej tiskárnu v Nastavení.','bad');
+  let tid=localStorage.getItem('tiskarna'); if(!ts.find(t=>String(t.id)===tid)){ tid=String(ts[0].id);
+    if(ts.length>1){ const q=prompt('Na kterou tiskárnu?\n'+ts.map((t,i)=>`${i+1} = ${t.nazev}`).join('\n'),'1'); if(q===null) return; tid=String((ts[(+q||1)-1]||ts[0]).id); } }
+  try{ const r=await api('api/tisk',{tiskarna:+tid,kody}); msg(`🖨 ${n} štítků (${kody.length} kódů) → ${esc(r.tiskarna)}`); }catch(e){msg(esc(e.message),'bad')}
 }
 async function opravPozici(code){
   const src=$('#opsrc').value, dst=$('#opdst').value.trim(), qty=+$('#opqty').value||0;

@@ -1,3 +1,7 @@
+## 0.12.0
+- Karta produktu: „Pozice a štítky – hromadně“ – zaškrtnout varianty (nebo vše), přesunout všechny jejich kusy na novou pozici jedním krokem (i zboží bez pozice / se špatnou pozicí), vytisknout štítky vybraných (1 ks každé nebo podle počtu kusů).
+- Oprava: start na nové databázi (tabulka tiskáren).
+
 ## 0.11.1
 - Tiskárny mají druh (zboží / bedny); štítky zboží jen na tiskárny pro zboží.
 - Nastavení: „Toto zařízení tiskne na…“ – výchozí tiskárna pro každé zařízení, pak se už neptá.

@@ -114,6 +114,8 @@ def _nrm(t):
 
 
 CON.create_function("nrm", 1, _nrm, deterministic=True)
+CON.execute("CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCREMENT, nazev TEXT, ip TEXT, port INTEGER DEFAULT 9100, "
+            "dpi INTEGER DEFAULT 203, sirka_mm REAL DEFAULT 40, vyska_mm REAL DEFAULT 20)")
 if "druh" not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
     CON.execute("ALTER TABLE tiskarny ADD COLUMN druh TEXT DEFAULT 'zbozi'")
     CON.commit()
@@ -717,7 +719,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.11.1"
+    server_version = "SkladDANAPO/0.12.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -1109,6 +1111,48 @@ class H(BaseHTTPRequestHandler):
                     return self.err(f"Tiskárna {t['nazev']} ({t['ip']}) neodpovídá: {e}")
                 log(user, "tisk", ",".join(k["code"] for k in kody if k.get("code")), sum(float(k.get("ks", 1)) for k in kody), "", t["nazev"], "")
                 return self.send({"ok": True, "tiskarna": t["nazev"]})
+            if path == "/api/hromadna_pozice":
+                # všechny kusy vybraných kódů → jedno nové místo (i zboží bez pozice / se špatnou pozicí)
+                dst = norm_code(d.get("dst", ""))
+                dst = unsorted_code(dst) if is_unsorted_target(dst) else dst.upper()
+                if not (platna_pozice(dst) or je_doma(dst) or dst.startswith("N-")):
+                    return self.err(f"„{dst}“ není platné místo. Piš B-1-4-D(5), B-2-6-A, Bedna 15, Velké nebo doma A-…")
+                with LOCK:
+                    ensure_box(dst, user)
+                    CON.commit()
+                dkind = (q1("SELECT kind FROM boxes WHERE code=?", (dst,)) or {}).get("kind")
+                to_stock = SKLAD_NEZARAZENE if dkind == "nezarazena" else SKLAD_P1
+                loc = unsorted_label(dst) if dst.startswith("N-") else dst
+                vysledek = []
+                for code in [c.strip() for c in d.get("kody", []) if c and c.strip()]:
+                    p = product_row(code)
+                    if not p:
+                        continue
+                    celkem = 0.0
+                    loc2 = first_loc(p.get("loc_p2"))
+                    for r in q("SELECT bi.box, bi.qty, b.kind FROM box_items bi JOIN boxes b ON b.code=bi.box "
+                               "WHERE bi.product=? AND bi.qty>0 AND bi.box<>?", (code, dst)):
+                        fs = SKLAD_NEZARAZENE if r["kind"] == "nezarazena" else ("Pozice 2" if r["box"] == loc2 else SKLAD_P1)
+                        add_qty(r["box"], code, -r["qty"])
+                        add_qty(dst, code, r["qty"])
+                        hid = log(user, "presun_pozice", code, r["qty"], r["box"], dst, "hromadná změna pozice")
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                           " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (now(), user, code, r["qty"], fs, to_stock, loc, hid,
+                                                              "prerazeni" if fs == to_stock == SKLAD_NEZARAZENE else "presun", r["box"], dst))
+                        celkem += r["qty"]
+                    # kusy na Pozici 1 bez platné pozice (nejsou v žádné bedně)
+                    bez = (p.get("st_p1") or 0) if not first_loc(p.get("loc_p1")) and not je_doma(p.get("loc_p1")) else 0
+                    if bez > 0 and to_stock == SKLAD_P1:
+                        add_qty(dst, code, bez)
+                        celkem += bez
+                    if bez > 0 or celkem == 0:
+                        hid = log(user, "presun_pozice", code, bez, p.get("loc_p1") or "", dst, "pozice (bez pozice / špatná)")
+                        ex("DELETE FROM pending WHERE done=0 AND kind='pozice' AND product=?", (code,))
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
+                           " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (now(), user, code, 0, SKLAD_P1, SKLAD_P1, loc, hid, "pozice", "", dst))
+                    vysledek.append({"code": code, "ks": celkem})
+                return self.send({"ok": True, "dst": dst, "vysledek": vysledek})
+
             if path == "/api/ukol":
                 ex("INSERT INTO ukoly(ts,user,typ,text,box,product) VALUES(?,?,?,?,?,?)",
                    (now(), user, d.get("typ", "jine"), d.get("text", ""), d.get("box", ""), d.get("product", "")))
