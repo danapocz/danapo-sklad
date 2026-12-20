@@ -1,3 +1,6 @@
+## 0.10.2
+- Stornované položky v objednávce (stav položky „Stornována“) se nechystají.
+
 ## 0.10.1
 - Vychystané položky se párují podle kódu zboží (ne podle pořadí) – po úpravě objednávky (výměna varianty) se nepřenesou na jinou položku.
 - Vynulování skladu platí i po odebrání položky z objednávky.

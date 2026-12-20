@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.10.1"
+    server_version = "SkladDANAPO/0.10.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -1361,6 +1361,8 @@ def parse_orders(raw):
                 ship = _t(i, "NAME")
             elif typ == "billing":
                 bill = _t(i, "NAME")
+            elif typ in ("product", "bazaar") and _t(i, "STATUS").lower().startswith("storn"):
+                continue   # stornovaná položka objednávky se nechystá
             elif typ in ("product", "bazaar"):
                 var = _t(i, "VARIANT_NAME")
                 var = re.sub(r"^[^:]{1,60}:\s*", "", var) if var else ""
