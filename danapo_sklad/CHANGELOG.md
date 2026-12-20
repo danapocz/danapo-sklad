@@ -1,3 +1,6 @@
+## 0.17.8
+- Příjem do bedny: štítek bedny se pozná i jako „15“, „Bedna 15“, „N-15“ nebo „N-015“ (dřív se číslo 15 bralo jako kód zboží a příjem nereagoval). Když bedna v aplikaci ještě není, nabídne její založení. Číslo bedny jde i napsat ručně.
+
 ## 0.17.7
 - Karta: požadavky na Clauda jsou sbalené pod oknem „Odeslat Claudovi“ – každý jeden řádek se stavem (zpracovává / čeká na schválení / vyřízeno), otevře se kliknutím.
 - Oprava: návrh, ze kterého se schválily jen ceny nebo související/podobné produkty, zůstával otevřený jako neschválený – teď se označí jako vyřízený.

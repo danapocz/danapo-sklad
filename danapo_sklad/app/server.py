@@ -726,10 +726,30 @@ def free_boxes(limit=8, stats=None):
     return out[:limit]
 
 
-def identify(raw):
+def najdi_nezarazenou(raw):
+    """„15“, „Bedna 15“, „N-15“, „N-015“ → kód bedny nezařazených (i když ještě neexistuje)."""
+    v = norm_code(raw)
+    m = re.match(r"(?i)^(bedna|bed\.?)?\s*(N-)?0*(\d+)$", v.strip())
+    if not m:
+        return None
+    n = int(m.group(3))
+    if not (m.group(1) or m.group(2)) and n > 999:   # samotné dlouhé číslo = kód zboží, ne bedna
+        return None
+    for c in (f"N-{n}", f"N-{n:03d}", f"N-{n:02d}"):
+        b = q1("SELECT code, kind FROM boxes WHERE code=? COLLATE NOCASE", (c,))
+        if b:
+            return {"typ": "bedna", "code": b["code"], "kind": b["kind"]}
+    return {"typ": "nova_nezarazena", "code": f"N-{n}"}
+
+
+def identify(raw, bedna=False):
     code = norm_code(raw)
     if not code:
         return {"typ": "nic"}
+    if bedna:
+        r = najdi_nezarazenou(raw)
+        if r:
+            return r
     b = q1("SELECT code, kind FROM boxes WHERE code=? COLLATE NOCASE", (code,))
     if b:
         return {"typ": "bedna", "code": b["code"], "kind": b["kind"]}
@@ -767,7 +787,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.5"
+    server_version = "SkladDANAPO/0.17.8"
 
     def log_message(self, fmt, *args):
         pass
@@ -832,7 +852,7 @@ class H(BaseHTTPRequestHandler):
                     "export_nastaven": bool(options().get("export_url")),
                 })
             if path == "/api/scan":
-                return self.send(identify(qs.get("code", "")))
+                return self.send(identify(qs.get("code", ""), bedna=qs.get("bedna") == "1"))
             if path == "/api/box":
                 b = box_info(norm_code(qs.get("code", "")))
                 if not b:

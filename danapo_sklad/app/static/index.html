@@ -281,11 +281,13 @@ async prijem(arg){
   setTitle('Příjem do bedny nezařazených');
   if(!arg||!arg.box){
     $('#scan').placeholder='Naskenuj štítek bedny nezařazených…';
-    onScanHandler=async v=>{ const r=await api('api/scan?code='+encodeURIComponent(v));
+    onScanHandler=async v=>{ const r=await api('api/scan?bedna=1&code='+encodeURIComponent(v));
       if(r.typ==='bedna'&&r.kind==='nezarazena') return go('prijem',{box:r.code});
+      if(r.typ==='nova_nezarazena'){ if(confirm(`Bedna ${r.code.slice(2)} (${r.code}) v aplikaci zatím není. Založit ji?`)){ await api('api/box/new',{kind:'nezarazena',code:r.code}); return go('prijem',{box:r.code}); } return; }
       if(r.typ==='bedna') throw new Error(`${r.code} není bedna nezařazených. Naskenuj bednu nezařazených nebo založ novou.`);
-      throw new Error('Tohle není štítek bedny. Naskenuj bednu nebo založ novou.'); };
+      throw new Error(`„${v}“ není štítek bedny nezařazených. Naskenuj bednu (např. 15 / Bedna 15 / N-15) nebo založ novou.`); };
     $('#view').innerHTML=`<div class="card"><h2>1. Která bedna?</h2><p class="mut">Naskenuj štítek bedny nezařazených, nebo založ novou – dostane kód N-…, který na ni napíšeš nebo vytiskneš.</p>
+      <p class="mut">Číslo bedny můžeš i napsat do pole nahoře (např. 15) a dát Enter.</p>
       <button class="btn ok" onclick="newUnsorted()">➕ Založit novou bednu nezařazených</button></div>`;
     return;
   }
