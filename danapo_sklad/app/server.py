@@ -713,7 +713,7 @@ def identify(raw):
     b = q1("SELECT code, kind FROM boxes WHERE code=? COLLATE NOCASE", (code,))
     if b:
         return {"typ": "bedna", "code": b["code"], "kind": b["kind"]}
-    p = product_row(code) or q1("SELECT * FROM products WHERE ean=? AND ean<>''", (code,))
+    p = product_row(code) or q1("SELECT * FROM products WHERE ean=? AND ean<>''", (code,)) or karta_hlavni(code)
     if p:
         return {"typ": "zbozi", "code": p["code"], "name": p["name"]}
     if raw.strip().upper().startswith(("BX", "PL")) or re.match(r"^[A-Z]-\d", code, re.I):
@@ -747,7 +747,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.15.1"
+    server_version = "SkladDANAPO/0.15.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -1811,8 +1811,17 @@ def dalsi_kod():
     return str(n)
 
 
+def karta_hlavni(code):
+    """Kód celé karty bez lomítka (např. 62884) → první varianta."""
+    if not code or "/" in code:
+        return None
+    return q1("SELECT * FROM products WHERE pair_code=? OR code LIKE ? ORDER BY length(code), code LIMIT 1", (code, code + "/%"))
+
+
 def karta(code):
-    p = product_row(code)
+    p = product_row(code) or karta_hlavni(code)
+    if p:
+        code = p["code"]
     if not p:
         return None
     pc = p.get("pair_code") or ""

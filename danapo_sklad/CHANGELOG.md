@@ -1,3 +1,6 @@
+## 0.15.2
+- Tisk štítku celé karty (kód bez lomítka, např. 62884) na kartě s variantami. Sken takového kódu otevře kartu.
+
 ## 0.15.1
 - Karta: náhled fotky u každé varianty (v tabulce variant i v hromadné tabulce), kliknutím zvětšení.
 

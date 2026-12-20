@@ -613,7 +613,8 @@ async karta(arg){
      <div class="manual" style="margin-top:8px"><input id="hdst" placeholder="nová pozice pro vybrané: B-2-6-A, B-1-4-D(5), Bedna 15, doma A-…"><button class="btn small ok" onclick="hromadnaPozice('${esc(code)}')">📍 Přesunout vybrané sem</button></div>
      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
        <button class="btn small" onclick="hromadnyTisk(false)">🖨 Štítky vybraných – 1 ks každé</button>
-       <button class="btn small sec" onclick="hromadnyTisk(true)">🖨 Štítky vybraných – podle počtu kusů</button></div></div>`; }
+       <button class="btn small sec" onclick="hromadnyTisk(true)">🖨 Štítky vybraných – podle počtu kusů</button>
+       ${vv.length>1||code.includes('/')?`<button class="btn small sec" onclick="tiskKody([{code:'${esc(code.split('/')[0])}',ks:1}])">🖨 Štítek celé karty ${esc(code.split('/')[0])}</button>`:''}</div></div>`; }
   // --- logistika
   h+=`<div class="sec2"><h3>Logistika</h3><div class="fgrid">${fld('Šířka cm','w',{num:1})}${fld('Výška cm','h',{num:1})}${fld('Hloubka cm','d',{num:1})}${fld('Váha kg','weight',{num:1})}</div>
      ${!novy?`<label style="display:block;margin-top:8px"><input type="checkbox" ${p.fragile?'checked':''} onchange="api('api/product/flag',{code:'${esc(code)}',fragile:this.checked})"> Křehké</label>`:''}</div>`;
@@ -879,7 +880,9 @@ async function hromadnaPozice(code){
 }
 async function hromadnyTisk(podleKs){
   const v=vybrane(); if(!v.length) return msg('Zaškrtni varianty.','bad');
-  const kody=v.map(x=>({code:x.code,ks:podleKs?Math.max(1,x.ks):1})); const n=kody.reduce((a,b)=>a+b.ks,0);
+  return tiskKody(v.map(x=>({code:x.code,ks:podleKs?Math.max(1,x.ks):1})));
+}
+async function tiskKody(kody){ const n=kody.reduce((a,b)=>a+b.ks,0);
   if(n>20&&!confirm(`Vytisknout ${n} štítků?`)) return;
   const ts=(await api('api/tiskarny')).filter(t=>(t.druh||'zbozi')==='zbozi'); if(!ts.length) return msg('Nejdřív přidej tiskárnu v Nastavení.','bad');
   let tid=localStorage.getItem('tiskarna'); if(!ts.find(t=>String(t.id)===tid)){ tid=String(ts[0].id);
