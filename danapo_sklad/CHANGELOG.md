@@ -1,3 +1,6 @@
+## 0.17.5
+- Oprava: automatický přenos běží ve vlastním vlákně (dřív ho mohlo zdržet dlouhé načítání exportu a přenos se vynechal); nahrává se 2–20 min před časem Shoptetu.
+
 ## 0.17.4
 - Karta: hotové požadavky Clauda a zápisy jsou sbalené pod „Dřívější požadavky a zápisy“, vidět je jen rozpracovaný návrh.
 

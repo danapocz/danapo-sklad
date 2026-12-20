@@ -767,7 +767,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.4"
+    server_version = "SkladDANAPO/0.17.5"
 
     def log_message(self, fmt, *args):
         pass
@@ -2315,7 +2315,7 @@ def feed_tik():
     if not o.get("feed_auto"):
         return
     slot = dalsi_slot(nyni)
-    if slot and timedelta(minutes=4) <= slot - nyni <= timedelta(minutes=9):
+    if slot and timedelta(minutes=2) <= slot - nyni <= timedelta(minutes=20):
         key = slot.strftime("%Y-%m-%d %H:%M")
         if _meta("feed_slot") != key:
             _meta("feed_slot", key)
@@ -2353,15 +2353,23 @@ def background():
                 import_url()
         except Exception as e:  # noqa
             print("Pozadí:", e)
+        time.sleep(60)
+
+
+def feed_smycka():
+    """Přenos do Shoptetu běží zvlášť, aby ho nezdrželo dlouhé načítání exportu."""
+    while True:
         try:
             feed_tik()
+            ex("DELETE FROM meta WHERE k='feed_chyba'")
         except Exception as e:  # noqa
             print("Feed:", e)
             _meta("feed_chyba", f"{now()} {e}")
-        time.sleep(60)
+        time.sleep(30)
 
 
 if __name__ == "__main__":
     threading.Thread(target=background, daemon=True).start()
+    threading.Thread(target=feed_smycka, daemon=True).start()
     print(f"Sklad DANAPO běží na portu {PORT}, data: {DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
