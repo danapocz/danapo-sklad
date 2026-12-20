@@ -747,7 +747,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.6"
+    server_version = "SkladDANAPO/0.15.0"
 
     def log_message(self, fmt, *args):
         pass
@@ -914,6 +914,8 @@ class H(BaseHTTPRequestHandler):
                     with open(fn, encoding="utf-8") as f:
                         return self.send({"hotovo": True, "vysledek": json.load(f)})
                 return self.send({"hotovo": False, "ceka": os.path.isfile(os.path.join(SHARE, "pozadavky", rid + ".json"))})
+            if path == "/api/ai":
+                return self.send(ai_seznam(qs.get("code", "")))
             if path == "/api/tiskarny":
                 return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
             if path == "/api/ukoly":
@@ -1298,6 +1300,42 @@ class H(BaseHTTPRequestHandler):
                 log(user, "dohledat", d.get("kod", ""), 0, "", "", d.get("zadani", ""))
                 return self.send({"id": rid})
 
+            if path == "/api/ai/upravit":
+                code = (d.get("code") or "").strip()
+                p = product_row(code)
+                if not p or not p.get("guid"):
+                    return self.err("Karta není na shopu (chybí GUID) – nejdřív ji založ.")
+                zad = (d.get("zadani") or "").strip() or "Zkontroluj a zaktualizuj kartu podle pravidel."
+                rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "u" + re.sub(r"[^\w]", "", code)[:12]
+                snap = {k: p.get(k) for k in ("name", "variant", "short_desc", "ean", "mpn", "ext_code", "brand", "category",
+                                              "w", "h", "d", "weight", "price", "condition")}
+                req = {"id": rid, "typ": "upravit", "kod": code, "guid": p["guid"], "zadani": zad, "karta_v_aplikaci": snap,
+                       "kdo": user, "cas": now()}
+                with open(os.path.join(SHARE, "pozadavky", rid + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(req, f, ensure_ascii=False, indent=1)
+                ex("INSERT INTO ai(id,code,ts,user,zadani) VALUES(?,?,?,?,?)", (rid, code, now(), user, zad))
+                log(user, "ai_upravit", code, 0, "", "", zad)
+                return self.send({"id": rid})
+            if path == "/api/ai/schvalit":
+                r = q1("SELECT * FROM ai WHERE id=?", (d.get("id", ""),))
+                if not r or not r.get("vysledek"):
+                    return self.err("Návrh nenalezen")
+                zmeny = d.get("zmeny") or {}
+                if not zmeny:
+                    return self.err("Nic není vybráno")
+                v = json.loads(r["vysledek"])
+                wid = r["id"] + "-z"
+                req = {"id": wid, "typ": "zapsat", "kod": r["code"], "guid": v.get("guid") or (product_row(r["code"]) or {}).get("guid"),
+                       "zmeny": zmeny, "kdo": user, "cas": now()}
+                with open(os.path.join(SHARE, "pozadavky", wid + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(req, f, ensure_ascii=False, indent=1)
+                ex("UPDATE ai SET zapis_id=?, zapis=?, zapis_vysledek=NULL WHERE id=?", (wid, json.dumps(zmeny, ensure_ascii=False), r["id"]))
+                log(user, "ai_schvaleno", r["code"], 0, "", "", ", ".join(zmeny.keys()))
+                return self.send({"ok": True})
+            if path == "/api/ai/zahodit":
+                ex("DELETE FROM ai WHERE id=? AND zapis_id IS NULL", (d.get("id", ""),))
+                return self.send({"ok": True})
+
             if path == "/api/karta/uprava":
                 code = d["code"]
                 p = product_row(code)
@@ -1498,6 +1536,8 @@ CREATE TABLE IF NOT EXISTS orders(code TEXT PRIMARY KEY, order_id TEXT, date TEX
   shipping TEXT, billing TEXT, items TEXT, updated TEXT);
 CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCREMENT, nazev TEXT, ip TEXT, port INTEGER DEFAULT 9100,
   dpi INTEGER DEFAULT 203, sirka_mm REAL DEFAULT 40, vyska_mm REAL DEFAULT 20);
+CREATE TABLE IF NOT EXISTS ai(id TEXT PRIMARY KEY, code TEXT, ts TEXT, user TEXT, zadani TEXT, vysledek TEXT,
+  zapis_id TEXT, zapis TEXT, zapis_vysledek TEXT);
 CREATE TABLE IF NOT EXISTS poznamky(code TEXT PRIMARY KEY, text TEXT, user TEXT, ts TEXT);
 CREATE TABLE IF NOT EXISTS ukoly(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, typ TEXT, text TEXT,
   box TEXT, product TEXT, done INTEGER DEFAULT 0, done_ts TEXT, done_user TEXT);
@@ -1711,6 +1751,49 @@ for _d in ("pozadavky", "vysledky", "fotky", "hotovo"):
     os.makedirs(os.path.join(SHARE, _d), exist_ok=True)
 PRVNI_KOD = 100001
 STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
+
+
+def _vysledek(rid):
+    fn = os.path.join(SHARE, "vysledky", rid + ".json")
+    if os.path.isfile(fn):
+        with open(fn, encoding="utf-8") as f:
+            return f.read()
+    return None
+
+
+def ai_seznam(code):
+    out = []
+    for r in q("SELECT * FROM ai WHERE code=? ORDER BY ts DESC LIMIT 5", (code,)):
+        if not r["vysledek"]:
+            v = _vysledek(r["id"])
+            if v:
+                ex("UPDATE ai SET vysledek=? WHERE id=?", (v, r["id"]))
+                r["vysledek"] = v
+        if r["zapis_id"] and not r["zapis_vysledek"]:
+            v = _vysledek(r["zapis_id"])
+            if v:
+                ex("UPDATE ai SET zapis_vysledek=? WHERE id=?", (v, r["id"]))
+                r["zapis_vysledek"] = v
+                try:   # zapsané hodnoty hned i do aplikace
+                    if json.loads(v).get("ok"):
+                        z = json.loads(r["zapis"] or "{}")
+                        m = {"nazev": "name", "kratky_popis": "short_desc", "ean": "ean", "vaha": "weight"}
+                        for k, col in m.items():
+                            if k in z:
+                                ex(f"UPDATE products SET {col}=? WHERE code=?", (z[k], r["code"]))
+                        if isinstance(z.get("rozmery"), dict):
+                            ex("UPDATE products SET w=?, h=?, d=? WHERE code=?",
+                               (z["rozmery"].get("w"), z["rozmery"].get("h"), z["rozmery"].get("d"), r["code"]))
+                except Exception as e:  # noqa
+                    print("AI zápis do aplikace:", e)
+        for k in ("vysledek", "zapis", "zapis_vysledek"):
+            try:
+                r[k] = json.loads(r[k]) if r[k] else None
+            except Exception:
+                r[k] = {"chyba": "neplatný výsledek"}
+        r["ceka"] = os.path.isfile(os.path.join(SHARE, "pozadavky", r["id"] + ".json"))
+        out.append(r)
+    return out
 
 
 def dalsi_kod():

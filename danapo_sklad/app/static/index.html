@@ -588,6 +588,12 @@ async karta(arg){
      <button class="btn small sec" onclick="_F.varianty.push({});go('karta',S.arg)">+ Přidat variantu</button></div>`; }
   else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
      ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td>${v.price!=null?fmt(v.price)+' Kč':'–'}</td><td>${esc(v.ean||'')}</td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
+  // --- Claude: kontrola a úprava karty
+  if(!novy){ h+=`<div class="sec2"><h3>🤖 Claude – kontrola a úprava karty</h3>
+     <textarea id="aizad" rows="2" style="width:100%;font-size:16px" placeholder="např. Zkontroluj tuto kartu, je to kabel pro záložní zdroje APC, zaktualizuj"></textarea>
+     <button class="btn small ok" style="margin-top:6px" onclick="aiOdeslat('${esc(code)}')">Odeslat Claudovi</button>
+     <span class="mut">Claude připraví návrh, ty ho zkontroluješ a schválíš. Do Shoptetu se zapíše jen to, co schválíš.</span>
+     <div id="aiinner" style="margin-top:8px"></div></div>`; setTimeout(()=>aiNacti(code),30); }
   // --- poznámka pro balení
   if(!novy){ const pz=p.poznamka||''; const vn=(p.varianty||[]).length;
     h+=`<div class="sec2" style="${pz?'background:#fff6d6;border-radius:12px;padding:10px':''}"><h3>⚠️ Poznámka pro balení</h3>
@@ -820,6 +826,47 @@ async function ulozPoznamku(code){
   const kody=vse?[...document.querySelectorAll('.hv')].map(c=>c.value):[code];
   try{ await api('api/poznamka',{kody,text:$('#pozn').value}); const y=window.scrollY; await go('karta',code); window.scrollTo(0,y);
     msg($('#pozn').value?'✔ Poznámka uložena – „⚠ KONTROLA“ čeká na zápis do Shoptetu':'✔ Poznámka smazána'); }catch(e){msg(esc(e.message),'bad')}
+}
+const AIPOLE=[['nazev','Název','t'],['kratky_popis','Krátký popis','h'],['popis_html','Popis','h'],['ean','EAN','t'],['kod_vyrobce','Kód výrobce','t'],
+  ['rozmery','Rozměry š × v × h (cm)','r'],['vaha','Váha (kg)','t'],['meta_title','Meta title','t'],['meta_description','Meta description','t']];
+const aiR=v=>v&&typeof v==='object'?[v.w,v.h,v.d].map(x=>x??'').join(' × '):'';
+async function aiOdeslat(code){ try{ await api('api/ai/upravit',{code,zadani:$('#aizad').value}); $('#aizad').value=''; msg('✔ Odesláno – Claude pracuje (obvykle 2–10 minut).'); aiNacti(code);}catch(e){msg(esc(e.message),'bad')} }
+async function aiNacti(code){
+  const box=$('#aiinner'); if(!box) return; let rows; try{ rows=await api('api/ai?code='+encodeURIComponent(code)); }catch(e){ return; }
+  let ceka=false;
+  box.innerHTML=rows.map(r=>{ const id=r.id.replace(/[^\w]/g,'');
+    let h=`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px"><div class="mut">${esc(r.ts)} · ${esc(r.user)} · „${esc(r.zadani)}“</div>`;
+    if(!r.vysledek){ ceka=true; return h+`<div>⏳ Claude zpracovává…</div></div>`; }
+    const v=r.vysledek; if(v.chyba) return h+`<div style="color:var(--bad)">Chyba: ${esc(v.chyba)}</div><div class="mut">${esc(v.poznamky||'')}</div></div>`;
+    const a=v.aktualni||{}, n=v.navrh||{};
+    if(r.zapis_id){ if(!r.zapis_vysledek){ ceka=true; h+=`<div>⏳ Zapisuje se do Shoptetu: ${esc(Object.keys(r.zapis||{}).join(', '))}</div>`; }
+      else if(r.zapis_vysledek.ok) h+=`<div class="pill ok">✔ Zapsáno do Shoptetu: ${esc((r.zapis_vysledek.zapsano||Object.keys(r.zapis||{})).join(', '))}</div>`;
+      else h+=`<div style="color:var(--bad)">Zápis selhal: ${esc(r.zapis_vysledek.chyba||'')}</div>`;
+      return h+'</div>'; }
+    h+=(v.zmeny||[]).length?`<div><b>Co Claude mění:</b><ul style="margin:4px 0 8px 18px">${v.zmeny.map(z=>`<li>${esc(z)}</li>`).join('')}</ul></div>`:'';
+    if(v.cena) h+=`<div class="mut">💰 Cena teď ${fmt(v.cena.aktualni)} Kč · návrh <b>${fmt(v.cena.navrh)} Kč</b> · nejlevnější nová v ČR ${v.cena.nova_min?fmt(v.cena.nova_min)+' Kč':'–'} (${esc(v.cena.zdroj||'')}) – cenu změň v adminu</div>`;
+    if((v.kategorie_navrh||[]).length) h+=`<div class="mut">📂 Kategorie návrh: ${esc(v.kategorie_navrh.join(' › '))}</div>`;
+    h+=`<table class="tbl" style="margin-top:6px"><tr><th></th><th>Pole</th><th>Teď</th><th>Návrh (můžeš upravit)</th></tr>`+AIPOLE.map(([k,l,t])=>{
+      const av=t==='r'?aiR(a[k]):(a[k]??''), nv=t==='r'?aiR(n[k]):(n[k]??''); const zm=String(av)!==String(nv);
+      const ed=t==='h'?`<div style="border:1px dashed var(--line);padding:6px;border-radius:8px;max-height:260px;overflow:auto" id="pv_${id}_${k}">${nv}</div>
+          <details><summary class="mut">upravit HTML</summary><textarea id="ai_${id}_${k}" rows="8" style="width:100%" oninput="$('#pv_${id}_${k}').innerHTML=this.value">${esc(nv)}</textarea></details>`
+        :`<input id="ai_${id}_${k}" style="width:100%" value="${esc(nv)}">`;
+      return `<tr style="${zm?'background:#fff8e1':''}"><td><input type="checkbox" class="aich_${id}" data-k="${k}" ${zm?'checked':''}></td><td><b>${l}</b>${zm?'<br><span class="pill warn">změna</span>':''}</td>
+        <td style="max-width:280px"><div style="max-height:200px;overflow:auto;font-size:13px">${t==='h'?av:esc(av)||'<span class="mut">–</span>'}</div></td><td style="min-width:260px">${ed}</td></tr>`; }).join('')+`</table>
+      ${v.poznamky?`<div class="mut" style="margin-top:6px">Poznámky: ${esc(v.poznamky)}</div>`:''}
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ok" onclick="aiSchvalit('${esc(r.id)}','${id}','${esc(code)}')">✔ Schválit vybrané a zapsat do Shoptetu</button>
+      <button class="btn sec" onclick="api('api/ai/zahodit',{id:'${esc(r.id)}'}).then(()=>aiNacti('${esc(code)}'))">Zahodit návrh</button></div></div>`;
+    return h; }).join('')||'';
+  if(ceka) setTimeout(()=>{ if(S.view==='karta'&&S.arg===code) aiNacti(code); },8000);
+}
+async function aiSchvalit(rid,id,code){
+  const z={}; document.querySelectorAll('.aich_'+id+':checked').forEach(c=>{ const k=c.dataset.k, el=$('#ai_'+id+'_'+k); let v=el?el.value:'';
+    if(k==='rozmery'){ const p=v.split(/[×x*]/).map(x=>parseFloat(String(x).replace(',','.'))); v={w:p[0]||null,h:p[1]||null,d:p[2]||null}; }
+    else if(k==='vaha'){ v=parseFloat(String(v).replace(',','.'))||null; }
+    z[k]=v; });
+  if(!Object.keys(z).length) return msg('Nic není zaškrtnuté.','bad');
+  if(!confirm('Zapsat do Shoptetu: '+Object.keys(z).join(', ')+'?')) return;
+  try{ await api('api/ai/schvalit',{id:rid,zmeny:z}); msg('✔ Schváleno – zapisuje se do Shoptetu (cca 1–3 min).'); aiNacti(code);}catch(e){msg(esc(e.message),'bad')}
 }
 const vybrane=()=>[...document.querySelectorAll('.hv:checked')].map(c=>({code:c.value,ks:+c.dataset.ks||0}));
 async function hromadnaPozice(code){

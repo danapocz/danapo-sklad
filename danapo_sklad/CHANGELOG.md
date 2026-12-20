@@ -1,3 +1,7 @@
+## 0.15.0
+- Karta: „🤖 Claude – kontrola a úprava karty“. Zadání odešle pomocníkovi, ten vrátí návrh (název, krátký popis, popis, EAN, kód výrobce, rozměry, váha, meta), David porovná, upraví a schválí; schválené pole zapíše pomocník do Shoptetu (MCP). Cena a kategorie jen jako návrh.
+- Pomocník: nové typy požadavků „upravit“ a „zapsat“.
+
 ## 0.14.6
 - Čas aplikace vždy v českém pásmu (HA předával UTC, časy byly o hodinu pozadu).
 
