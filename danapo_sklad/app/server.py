@@ -12,6 +12,9 @@ import re
 import sqlite3
 import threading
 import time
+
+os.environ["TZ"] = "Europe/Prague"   # HA může doplňku předat jiné pásmo (např. UTC)
+time.tzset()
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -744,7 +747,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.5"
+    server_version = "SkladDANAPO/0.14.6"
 
     def log_message(self, fmt, *args):
         pass

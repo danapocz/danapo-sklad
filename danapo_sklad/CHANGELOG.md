@@ -1,3 +1,6 @@
+## 0.14.6
+- Čas aplikace vždy v českém pásmu (HA předával UTC, časy byly o hodinu pozadu).
+
 ## 0.14.5
 - Oprava: ověření zápisu porovnává počty po skladech (dřív jen součet, takže přesun mezi sklady se mylně označil jako zapsaný). Chybně odškrtnuté řádky se vrátí do „K zápisu“.
 
