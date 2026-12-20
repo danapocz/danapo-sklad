@@ -744,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.0"
+    server_version = "SkladDANAPO/0.14.1"
 
     def log_message(self, fmt, *args):
         pass

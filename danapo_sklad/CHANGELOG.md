@@ -1,3 +1,8 @@
+## 0.14.1
+- Boční tlačítko myši / zpět v prohlížeči vrací o krok v aplikaci.
+- Karta: zobrazí i sklady s 0 ks, které mají zapsanou pozici (např. P1 0 (A-1-E-9)).
+- Opravit pozici: v „Kam“ lze kliknutím vybrat známou pozici (zapsané pozice, bedny, návrhy) nebo napsat novou.
+
 ## 0.14.0
 - Automatický zápis přesunů, pozic, naskladnění a ⚠ KONTROLA do Shoptetu: aplikace nahrává XML feed do tajného GitHub Gistu, Shoptet si ho stahuje automatickým importem (aktualizace „Množství a pozice na skladě“). Po dalším exportu aplikace zápis ověří a řádky sama odškrtne; nesedí-li, označí je k ruční kontrole.
 - Položky s čerstvou objednávkou se odkládají na další přenos.

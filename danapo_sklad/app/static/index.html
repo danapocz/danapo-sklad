@@ -208,10 +208,12 @@ async function kdo(next){
 function setUser(u){ localStorage.setItem('skladUser',u); touch(); const n=window._afterUser; window._afterUser=null; n?go(n.view,n.arg):go('home'); }
 function logout(){ localStorage.removeItem('skladUser'); kdo(); }
 window._hist=[];
+window.addEventListener('popstate',()=>{ window._pop=true; zpet(); });
 function zpet(){ const h=window._hist; h.pop(); const t=h.pop(); if(t) go(t.view,t.arg); else go('home'); }
 function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch(); if(view!=='karta') window._editKarta=null;
   { const h=window._hist, last=h[h.length-1]; const same=last&&last.view===view&&JSON.stringify(last.arg)===JSON.stringify(arg);
-    if(view==='home') window._hist=[{view,arg}]; else if(!same) h.push({view,arg}); if(h.length>30) h.shift(); }
+    if(view==='home') window._hist=[{view,arg}]; else if(!same) h.push({view,arg}); if(h.length>30) h.shift();
+    if(!same&&!window._pop){ try{ history.pushState({sklad:1},''); }catch(e){} } window._pop=false; }
   $('.scan').style.display=(view==='hledat')?'none':''; const _prev=(S.view!==view)?{view:S.view,arg:S.arg}:S.prev;
   $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
 
@@ -545,7 +547,7 @@ async karta(arg){
   const imgs=novy?[]:(p.images||[]);
   const fkod=novy?F.tmp_id:(code||'').split('/')[0];
   const nove=novy?(window._fotkyNove||[]):(p.fotky_nove||[]);
-  const stock=v=>[['P1',v.st_p1,v.loc_p1],['P2',v.st_p2,v.loc_p2],['Nezař.',v.st_unsorted,v.loc_un]].filter(x=>x[1]).map(x=>`${x[0]} <b>${fmt(x[1])}</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'0 ks';
+  const stock=v=>[['P1',v.st_p1,v.loc_p1],['P2',v.st_p2,v.loc_p2],['Nezař.',v.st_unsorted,v.loc_un]].filter(x=>x[1]||x[2]).map(x=>`${x[0]} <b>${fmt(x[1])}</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'0 ks';
   const back=(window._hist.length>1)?`<button class="btn small sec" onclick="zpet()">‹ Zpět</button> `:'';
   let h=`${back}${!novy&&!edit?`<button class="btn small sec" onclick="window._editKarta='${esc(code)}';go('karta','${esc(code)}')">✎ Upravit</button>`:''}
    <div class="card" style="margin-top:8px">`;
@@ -618,8 +620,9 @@ async karta(arg){
      <div class="manual"><input id="ndst" placeholder="kam: B-1-4-D(5), Bedna 15, Velké, doma A-…" value="${esc(((p.navrhy||[])[0]||{}).kam||'')}"><button class="btn small ok" onclick="naskladnit('${esc(code)}')">Naskladnit</button></div>
      ${(p.navrhy||[]).length?`<div style="margin-top:6px"><span class="mut">Návrhy:</span> ${pills(p.navrhy,"(v=>{$('#ndst').value=v})")}</div>`:''}</div>
      <details style="margin-top:10px"><summary><b>📍 Opravit pozici</b> <span class="mut">(zboží leží jinde, než se píše)</span></summary>
-       <div class="fgrid" style="margin-top:6px"><div class="f"><label>Odkud</label><select id="opsrc">${[...new Set([...p.kde.map(k=>k.box),(p.loc_p1||'').toUpperCase()].filter(Boolean))].map(b=>`<option>${esc(b)}</option>`).join('')}<option value="">(odnikud – bez pozice)</option></select></div>
-       <div class="f"><label>Kam</label><input id="opdst" placeholder="B-2V-3-A(2), Bedna 15, doma A-…"></div>
+       <div class="fgrid" style="margin-top:6px"><div class="f"><label>Odkud</label><select id="opsrc">${[...new Set([...p.kde.map(k=>k.box),(p.loc_p1||'').toUpperCase(),(p.loc_p2||'').toUpperCase()].filter(Boolean))].map(b=>`<option>${esc(b)}</option>`).join('')}<option value="">(odnikud – bez pozice)</option></select></div>
+       <div class="f"><label>Kam (vyber nebo napiš novou)</label><input id="opdst" placeholder="B-2V-3-A(2), Bedna 15, doma A-…">
+         <div style="margin-top:4px">${[...new Set([...p.kde.map(k=>k.box),(p.loc_p1||'').toUpperCase(),(p.loc_p2||'').toUpperCase(),...(p.navrhy||[]).map(n=>n.kam)].filter(Boolean))].map(b=>`<span class="pill click" onclick="$('#opdst').value='${esc(b)}'">${esc(b)}</span>`).join(' ')}</div></div>
        <div class="f"><label>Kolik kusů (prázdné = všechny)</label><input id="opqty" inputmode="decimal"></div></div>
        <label style="display:block;margin-top:6px"><input type="checkbox" id="opuk"> vytvořit úkol „přepočítat původní místo“</label>
        <button class="btn small ok" style="margin-top:6px" onclick="opravPozici('${esc(code)}')">Opravit pozici</button></details>
