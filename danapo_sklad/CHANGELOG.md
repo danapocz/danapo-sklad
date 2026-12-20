@@ -1,3 +1,6 @@
+## 0.17.6
+- Karta: přehlednější hlavička na PC – vlevo jedna velká fotka a pod ní malé náhledy (klik přepne), vpravo údaje; název se zalamuje a neuřízne; viditelnost slovem (Viditelný / Skrytý). Na mobilu vše pod sebou.
+
 ## 0.17.5
 - Oprava: automatický přenos běží ve vlastním vlákně (dřív ho mohlo zdržet dlouhé načítání exportu a přenos se vynechal); nahrává se 2–20 min před časem Shoptetu.
 

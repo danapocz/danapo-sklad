@@ -104,6 +104,14 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 .popis-ed{border:1px solid var(--line);border-radius:8px;padding:10px;min-height:120px;background:#fff;max-height:600px;overflow:auto}
 .popis-ed:focus{outline:2px solid var(--pri)}.popis-ed.chg{border-color:#e0a800;background:#fffdf3}
 .popis-ed table{border-collapse:collapse}.popis-ed td,.popis-ed th{border:1px solid var(--line);padding:3px 6px}
+.khead{display:grid;grid-template-columns:minmax(220px,340px) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:700px){.khead{grid-template-columns:minmax(0,1fr)}.gal2 .main{max-height:260px}}
+.gal2 .main{display:block;width:100%;aspect-ratio:1/1;max-height:340px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:10px;cursor:zoom-in}
+.gal2 .th2{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gal2 .tw{position:relative}.gal2 .tw img{width:56px;height:56px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;cursor:pointer;display:block}
+.gal2 .tw img.act{outline:2px solid var(--pri);outline-offset:1px}
+.gal2 .del{position:absolute;top:-4px;right:-4px;background:#fff;border:1px solid var(--line);border-radius:50%;width:18px;height:18px;font-size:11px;line-height:16px;text-align:center;cursor:pointer}
+textarea.inl.nazev{field-sizing:content;min-height:1.3em;font-size:18px;font-weight:700;resize:none;overflow:hidden;line-height:1.3;white-space:pre-wrap;word-break:break-word}
 .inl.chg{background:#fff6d6;border-color:#e0a800}
 #zmbar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#1f2937;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
 </style>
@@ -573,13 +581,14 @@ async karta(arg){
      ${nav._chybi&&nav._chybi.length?`<div class="msg warn" style="margin-top:8px">Nedohledáno, doplň: ${nav._chybi.map(esc).join(', ')}</div>`:''}
      ${nav._poznamky?`<div class="mut" style="margin-top:6px">📝 ${esc(nav._poznamky)}</div>`:''}</div>`;
   // --- hlavička
-  h+=`<div class="sec2" ${novy?'':'style="border:0;margin:0;padding:0"'}><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
-     <div class="gal">${imgs.map(u=>`<img src="${esc(u)}" onclick="lb('${esc(u)}','')" loading="lazy">`).join('')}
-       ${nove.map(f=>`<span style="position:relative"><img src="api/foto/${esc(fkod)}/${esc(f)}" onclick="lb('api/foto/${esc(fkod)}/${esc(f)}','')">${edit?`<b style="position:absolute;top:2px;right:6px;cursor:pointer" onclick="smazFoto('${esc(fkod)}','${esc(f)}')">✕</b>`:''}</span>`).join('')}
-       ${!imgs.length&&!nove.length?'<span class="th big none">📷</span>':''}</div>
-     <div class="grow" style="min-width:260px">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
-       ${inl?`<input class="inl${zv('name')!==undefined?' chg':''}" style="font-size:18px;font-weight:700" value="${esc(zv('name')??p.name??'')}" oninput="zm('${esc(code)}','name',this.value,this)">`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
-       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${esc(p.visible||'–')}</div></div>`:''}</div>
+  const fotky=[...imgs.map(u=>({u})),...nove.map(f=>({u:`api/foto/${fkod}/${f}`,f}))];
+  const visTxt=v=>({'1':'Viditelný','0':'Skrytý','visible':'Viditelný','hidden':'Skrytý','blocked':'Skrytý, nelze objednat','cashDeskOnly':'Jen na pokladně','detailOnly':'Jen přes odkaz'})[String(v)]||v;
+  h+=`<div class="sec2" ${novy?'':'style="border:0;margin:0;padding:0"'}><div class="khead">
+     <div class="gal2">${fotky.length?`<img class="main" id="galMain" src="${esc(fotky[0].u)}" onclick="lb(this.src,'')">
+       ${fotky.length>1||edit?`<div class="th2">${fotky.map((x,i)=>`<span class="tw"><img src="${esc(x.u)}" loading="lazy" class="${i?'':'act'}" onclick="galSel(this)">${x.f&&edit?`<b class="del" onclick="smazFoto('${esc(fkod)}','${esc(x.f)}')">✕</b>`:''}</span>`).join('')}</div>`:''}`:'<span class="th big none">📷</span>'}</div>
+     <div style="min-width:0">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
+       ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
+       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${edit?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block">📷 Přidat fotky<input type="file" accept="image/*" multiple capture="environment" style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')"></label></div>`:''}</div></div></div>`;
   // --- identifikace
@@ -990,6 +999,8 @@ function vazDel(code,k,c){ zm(code,k,vazAkt(code,k).map(x=>x.code).filter(x=>x!=
 const cis=x=>x==null?'':String(x).replace(/^(-?\d+)\.0+$/,'$1');
 function popisCmd(code,c){ const ed=$('#desc_ed'); ed.focus(); const [cmd,arg]=c.split(':'); document.execCommand(cmd,false,arg||null);
   zm(code,'description',ed.innerHTML,ed); $('#desc_html').value=ed.innerHTML; }
+function galSel(el){ const m=$('#galMain'); if(m) m.src=el.src; el.closest('.th2').querySelectorAll('img').forEach(i=>i.classList.toggle('act',i===el)); }
+function autoH(el){ el.style.height='auto'; el.style.height=el.scrollHeight+'px'; }
 function zm(code,k,v,el){ const Z=window._ZM=window._ZM||{}; (Z[code]=Z[code]||{})[k]=v; if(el) el.classList.add('chg'); zmBar(); }
 function zmPocet(){ return Object.values(window._ZM||{}).reduce((a,o)=>a+Object.keys(o).length,0); }
 function zmBar(){ let b=$('#zmbar'); const n=zmPocet(); if(!n){ if(b) b.remove(); return; }
