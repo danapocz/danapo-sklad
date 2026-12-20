@@ -1,3 +1,6 @@
+## 0.9.5
+- Vychystávání: kód položky je odkaz na kartu (místo zvláštního odkazu „karta“).
+
 ## 0.9.4
 - Vychystávání: zboží bez pozice ukazuje skutečný počet (Shoptet + kusy odečtené objednávkami), „bez zapsané pozice“ místo „nic“ a nápovědu, kde hledat.
 

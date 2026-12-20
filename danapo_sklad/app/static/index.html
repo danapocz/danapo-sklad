@@ -136,6 +136,7 @@ function cp(t){ const done=()=>msg(`Zkopírováno: <span class="code">${esc(t)}<
   if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(done);return}
   const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done(); }
 const kc=c=>`<span class="code">${esc(c)}</span><button class="cp" title="Kopírovat" onclick="event.stopPropagation();cp('${esc(c)}')">⧉</button>`;
+const kl=c=>`<a href="#" class="code" style="color:var(--pri)" title="otevřít kartu" onclick="event.preventDefault();event.stopPropagation();go('karta','${esc(c)}')">${esc(c)}</a><button class="cp" title="Kopírovat" onclick="event.stopPropagation();cp('${esc(c)}')">⧉</button>`;
 const hasDims=i=>i&&i.w&&i.h&&i.d;
 const dimTxt=i=>hasDims(i)?`<span class="pill click" title="Upravit" onclick="event.stopPropagation();dims('${esc(i.product||i.code)}')">${fmt(i.w)}×${fmt(i.h)}×${fmt(i.d)} cm${i.weight?' · '+fmt(i.weight)+' kg':''}</span>`:`<span class="pill warn click" onclick="event.stopPropagation();dims('${esc(i.product||i.code)}')">✎ bez rozměrů${i.weight?' · '+fmt(i.weight)+' kg':''}</span>`;
 async function dims(code){
@@ -714,7 +715,7 @@ function pickRow(it,obj,detail,domaRezim){
       ${it.doma?`<div class="mut">🏠 doma ${fmt(it.doma)} ks</div>`:''}
       <button class="btn small ok" style="margin-top:6px" onclick="event.stopPropagation();vzato('${esc(obj)}',${it.idx},'${esc(p0.box)}',${p0.ks})">✔ Vzato z ${esc(p0.box)}</button>`; }
   return `<div class="row pickrow" id="pr_${obj}_${it.idx}" style="align-items:flex-start;${it.hotovo?'opacity:.45;background:#eceef1':''}">${th({img:it.img,product:it.kod,name:it.nazev})}<div class="grow">
-    ${kc(it.kod)} · <b>${fmt(it.ks)} ks</b> <a href="#" onclick="event.preventDefault();event.stopPropagation();go('karta','${esc(it.kod)}')" title="otevřít skladovou kartu">📄 karta</a>${detail?'':` · obj. <a href="#" onclick="event.preventDefault();go('objednavka','${esc(obj)}')">${esc(obj)}</a>`}${it.nezapl?' <span class="pill bad">NEZAPLACENO</span>':''} ${it.hotovo?'':zb}
+    ${kl(it.kod)} · <b>${fmt(it.ks)} ks</b>${detail?'':` · obj. <a href="#" onclick="event.preventDefault();go('objednavka','${esc(obj)}')">${esc(obj)}</a>`}${it.nezapl?' <span class="pill bad">NEZAPLACENO</span>':''} ${it.hotovo?'':zb}
     ${it.varianta?`<div class="var">▸ ${esc(it.varianta)}</div>`:''}<div class="mut">${esc(it.nazev)}</div><div style="margin-top:6px">${stav}</div></div></div>`;
 }
 async function vzato(obj,idx,box,qty){
