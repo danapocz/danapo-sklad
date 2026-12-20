@@ -714,7 +714,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.9.1"
+    server_version = "SkladDANAPO/0.9.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -810,7 +810,7 @@ class H(BaseHTTPRequestHandler):
                 p["navrhy"] = suggest(code)
                 p["varianty"] = q("SELECT code, variant, st_p1, st_p2, st_unsorted, loc_p1, loc_p2, loc_un FROM products "
                                   "WHERE pair_code=? AND pair_code<>'' ORDER BY length(code), code", (p.get("pair_code") or "",))
-                p["admin"] = "https://www.danapo.cz/admin/produkty-detail/?id=" + code.split("/")[0] if code.split("/")[0].isdigit() and len(code.split("/")[0]) < 6 else ""
+                p["admin"] = ("https://www.danapo.cz/admin/produkty-detail/?guid=" + p["guid"]) if p.get("guid") else ""
                 return self.send(p)
             if path == "/api/search":
                 words = [w for w in _nrm(qs.get("q", "")).split() if w]
@@ -1502,7 +1502,8 @@ def karta(code):
     hlavni = dict(next((v for v in var if v["code"] == code), var[0]))
     hlavni["navrhy"] = suggest(code)
     base = code.split("/")[0]
-    hlavni["admin"] = ("https://www.danapo.cz/admin/produkty-detail/?id=" + base) if base.isdigit() and len(base) < 6 else ""
+    g = hlavni.get("guid") or next((v.get("guid") for v in var if v.get("guid")), "")
+    hlavni["admin"] = ("https://www.danapo.cz/admin/produkty-detail/?guid=" + g) if g else ""
     hlavni["varianty"] = var
     hlavni["ceka"] = q("SELECT id, kind, data, ts, user FROM pending WHERE done=0 AND product IN (%s)" %
                        ",".join("?" * len(var)), tuple(v["code"] for v in var))

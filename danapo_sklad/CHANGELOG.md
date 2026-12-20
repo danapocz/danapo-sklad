@@ -1,3 +1,8 @@
+## 0.9.2
+- Odkaz do adminu otevírá kartu podle GUID (dřív podle kódu → mohla se otevřít jiná karta).
+- Šipka zpět vrací na předchozí obrazovku (i hledání s výsledky), ne na úvod.
+- Stránka Zboží má jen jedno pole; Enter s kódem/EAN rovnou otevře kartu.
+
 ## 0.9.1
 - Horní pole: když napsaný text není kód ani bedna, otevře se hledání (jeden výsledek → rovnou karta).
 

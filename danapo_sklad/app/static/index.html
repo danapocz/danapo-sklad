@@ -103,7 +103,7 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 </head>
 <body>
 <header>
-  <button class="back hide" id="back" onclick="go('home')">‹</button>
+  <button class="back hide" id="back" onclick="zpet()">‹</button>
   <h1 id="title">Sklad DANAPO</h1>
   <span class="who" id="who"></span>
 </header>
@@ -184,7 +184,7 @@ async function api(path,data,raw){
 }
 function beep(ok){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=ok?880:220;g.gain.value=.15;o.start();o.stop(a.currentTime+(ok?.08:.35))}catch(e){} if(navigator.vibrate)navigator.vibrate(ok?40:[80,60,80])}
 function msg(text,kind='ok'){ $('#msg').innerHTML=text?`<div class="msg ${kind}">${text}</div>`:''; if(text)beep(kind!=='bad'); }
-function focusScan(){ if(window.matchMedia('(pointer:fine)').matches||S.keepFocus) $('#scan').focus({preventScroll:true}); }
+function focusScan(){ if($('.scan').style.display==='none') return; if(window.matchMedia('(pointer:fine)').matches||S.keepFocus) $('#scan').focus({preventScroll:true}); }
 function setTitle(t,back=true){ $('#title').textContent=t; $('#back').classList.toggle('hide',!back); }
 
 async function onScan(e){
@@ -206,7 +206,12 @@ async function kdo(next){
 }
 function setUser(u){ localStorage.setItem('skladUser',u); touch(); const n=window._afterUser; window._afterUser=null; n?go(n.view,n.arg):go('home'); }
 function logout(){ localStorage.removeItem('skladUser'); kdo(); }
-function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch(); if(view!=='karta') window._editKarta=null; const _prev=(S.view!==view)?{view:S.view,arg:S.arg}:S.prev;
+window._hist=[];
+function zpet(){ const h=window._hist; h.pop(); const t=h.pop(); if(t) go(t.view,t.arg); else go('home'); }
+function go(view,arg){ if(needUser()){ return kdo({view,arg}); } touch(); if(view!=='karta') window._editKarta=null;
+  { const h=window._hist, last=h[h.length-1]; const same=last&&last.view===view&&JSON.stringify(last.arg)===JSON.stringify(arg);
+    if(view==='home') window._hist=[{view,arg}]; else if(!same) h.push({view,arg}); if(h.length>30) h.shift(); }
+  $('.scan').style.display=(view==='hledat')?'none':''; const _prev=(S.view!==view)?{view:S.view,arg:S.arg}:S.prev;
   $('#who').innerHTML=`👤 <b>${esc(localStorage.getItem('skladUser'))}</b> · <a href="#" onclick="event.preventDefault();logout()">změnit</a>`; S={view,arg,prev:_prev}; document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(view==='krok'&&a.dataset.v==='zarazeni'))); msg(''); onScanHandler=null; $('#scan').placeholder='Naskenuj nebo napiš cokoli (kód, bedna, název…) + Enter'; const pr=(VIEWS[view]||VIEWS.home)(arg); focusScan(); return pr; }
 
 const VIEWS={
@@ -378,16 +383,17 @@ async hledat(arg){
   setTitle('Zboží');
   $('#view').innerHTML=`<div class="card"><input id="hq" placeholder="Hledej: název, kód, EAN, typ, výrobce… (víc slov = všechna)" value="${esc((arg&&arg.q)||'')}"
      style="width:100%;font-size:19px;padding:14px;border:2px solid var(--pri);border-radius:12px" autocomplete="off">
-     <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><span class="mut grow">Tip: čárový kód můžeš naskenovat i do horního pole – rovnou otevře kartu.</span>
+     <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><span class="mut grow">Tip: naskenuj čárový kód sem – rovnou otevře kartu.</span>
      <button class="btn small ok" onclick="go('karta',{novy:true})">➕ Nový produkt</button></div></div><div id="hres"></div>`;
   const inp=$('#hq'); let t=null;
-  const run=async()=>{ const v=inp.value.trim(); S.arg={q:v}; if(v.length<2){$('#hres').innerHTML='';return}
+  const run=async(enter)=>{ const v=inp.value.trim(); S.arg={q:v}; const h=window._hist; if(h.length&&h[h.length-1].view==='hledat') h[h.length-1].arg={q:v}; if(v.length<2){$('#hres').innerHTML='';return}
+    if(enter){ const sc=await api('api/scan?code='+encodeURIComponent(v)); if(sc.typ==='zbozi') return go('karta',sc.code); if(sc.typ==='bedna') return go('bedna',sc.code); }
     const r=await api('api/search?q='+encodeURIComponent(v));
     $('#hres').innerHTML=`<div class="card">${r.map(p=>{const st=[['P1',p.st_p1,p.loc_p1],['P2',p.st_p2,p.loc_p2],['Nezař.',p.st_unsorted,p.loc_un]].filter(x=>x[1]);
       return `<div class="row" style="cursor:pointer" onclick="go('karta','${esc(p.code)}')">${th(p)}<div class="grow">${kc(p.code)}${vr(p)}<div>${esc(p.name||'')}</div>
         <div class="mut">${st.map(x=>`${x[0]}: <b>${fmt(x[1])} ks</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'není skladem'}</div></div></div>`}).join('')||'<span class="mut">Nic nenalezeno.</span>'}</div>`; };
   inp.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,250)});
-  inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(t); run(); } });
+  inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); clearTimeout(t); run(true); } });
   setTimeout(()=>inp.focus(),50); if(inp.value) run();
 },
 
@@ -525,7 +531,7 @@ async karta(arg){
   const fkod=novy?F.tmp_id:(code||'').split('/')[0];
   const nove=novy?(window._fotkyNove||[]):(p.fotky_nove||[]);
   const stock=v=>[['P1',v.st_p1,v.loc_p1],['P2',v.st_p2,v.loc_p2],['Nezař.',v.st_unsorted,v.loc_un]].filter(x=>x[1]).map(x=>`${x[0]} <b>${fmt(x[1])}</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'0 ks';
-  const back=(S.prev&&S.prev.view==='hledat')?`<button class="btn small sec" onclick="go('hledat',S.prev.arg)">‹ Zpět na hledání</button> `:'';
+  const back=(window._hist.length>1)?`<button class="btn small sec" onclick="zpet()">‹ Zpět</button> `:'';
   let h=`${back}${!novy&&!edit?`<button class="btn small sec" onclick="window._editKarta='${esc(code)}';go('karta','${esc(code)}')">✎ Upravit</button>`:''}
    <div class="card" style="margin-top:8px">`;
   // --- dohledání (nový)
