@@ -1,3 +1,6 @@
+## 0.18.1
+- PC: široká tabulka (např. v úkolu) už neroztáhne stránku – posouvá se jen tabulka.
+
 ## 0.18.0
 - Nová karta **📋 Úkoly** (náhrada Excelu „Úkoly sklad“): záložky Ve skladu (pro kohokoli) / Pro Davida / Pro Clauda / Hotové, počet otevřených úkolů v menu.
 - Úkol: název, popis/návod, pro koho, termín, karta; tabulka zboží se žlutými poli k vyplnění (ukládají se samy), poznámka/výsledek, tlačítka Hotovo / Nesedí to – dotaz na Davida / Zapsáno / Vrátit / Zrušit. Na mobilu se řádky zobrazí jako kartičky.

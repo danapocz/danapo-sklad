@@ -90,10 +90,10 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 .tbl tr.hl{background:#fffbe6}
 .res .row{cursor:pointer}.res .row:hover{background:#f7f8fa}
 @media (min-width:1000px){
- body.pc{display:grid;grid-template-columns:240px 1fr;grid-template-rows:auto 1fr;min-height:100vh}
+ body.pc{display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
  body.pc header{grid-column:1/3}
  body.pc nav#side{display:block;background:#fff;border-right:1px solid var(--line);padding:14px 10px}
- body.pc main{max-width:1300px;width:100%;padding:18px 26px;margin:0}
+ body.pc main{max-width:1300px;width:100%;min-width:0;box-sizing:border-box;padding:18px 26px;margin:0}
  body.pc .back{display:none}
  body.pc .cols{grid-template-columns:420px 1fr}
  body.pc .cols3{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
