@@ -1352,6 +1352,11 @@ class H(BaseHTTPRequestHandler):
                         pridej_cenu(kc_, c_, user, "návrh Clauda")
                 if not zmeny:
                     if ceny or vz:
+                        co = (["ceny"] if ceny else []) + (["související a podobné"] if vz else [])
+                        ex("UPDATE ai SET zapis_id=?, zapis=?, zapis_vysledek=? WHERE id=?",
+                           (r["id"] + "-f", json.dumps({"feed": co}, ensure_ascii=False),
+                            json.dumps({"ok": True, "zapsano": co, "feed": True}, ensure_ascii=False), r["id"]))
+                        log(user, "ai_schvaleno", r["code"], 0, "", "", ", ".join(co))
                         return self.send({"ok": True, "jen_ceny": True})
                     return self.err("Nic není vybráno")
                 v = json.loads(r["vysledek"])

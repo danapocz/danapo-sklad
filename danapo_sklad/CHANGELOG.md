@@ -1,3 +1,7 @@
+## 0.17.7
+- Karta: požadavky na Clauda jsou sbalené pod oknem „Odeslat Claudovi“ – každý jeden řádek se stavem (zpracovává / čeká na schválení / vyřízeno), otevře se kliknutím.
+- Oprava: návrh, ze kterého se schválily jen ceny nebo související/podobné produkty, zůstával otevřený jako neschválený – teď se označí jako vyřízený.
+
 ## 0.17.6
 - Karta: přehlednější hlavička na PC – vlevo jedna velká fotka a pod ní malé náhledy (klik přepne), vpravo údaje; název se zalamuje a neuřízne; viditelnost slovem (Viditelný / Skrytý). Na mobilu vše pod sebou.
 
