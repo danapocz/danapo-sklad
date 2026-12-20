@@ -1,3 +1,6 @@
+## 0.14.4
+- Feed: SHOPITEM má atribut id (Shoptet ho vyžaduje).
+
 ## 0.14.3
 - Časy přenosu podle Shoptetu (xx:24, 7:24–19:24). Ruční „Nahrát teď“ míří na nejbližší čas Shoptetu a znovu zahrne dosud neověřené položky.
 

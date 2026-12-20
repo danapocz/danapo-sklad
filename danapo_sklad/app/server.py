@@ -744,7 +744,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.14.3"
+    server_version = "SkladDANAPO/0.14.4"
 
     def log_message(self, fmt, *args):
         pass
@@ -1920,10 +1920,10 @@ def feed_xml(polozky):
     for k, its in skup.items():
         if k.startswith("#"):
             it = its[0]
-            out.append(f"<SHOPITEM><NAME>{e(it['name'])}</NAME><CODE>{e(it['code'])}</CODE>{stock(it)}</SHOPITEM>")
+            out.append(f"<SHOPITEM id=\"{e(it['code'])}\"><NAME>{e(it['name'])}</NAME><CODE>{e(it['code'])}</CODE>{stock(it)}</SHOPITEM>")
         else:
             v = "".join(f"<VARIANT><CODE>{e(it['code'])}</CODE>{stock(it)}</VARIANT>" for it in its)
-            out.append(f"<SHOPITEM><NAME>{e(its[0]['name'])}</NAME><VARIANTS>{v}</VARIANTS></SHOPITEM>")
+            out.append(f"<SHOPITEM id=\"{e(k)}\"><NAME>{e(its[0]['name'])}</NAME><VARIANTS>{v}</VARIANTS></SHOPITEM>")
     out.append("</SHOP>")
     return "\n".join(out)
 
