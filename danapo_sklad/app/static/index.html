@@ -101,6 +101,9 @@ nav#side .sep{border-top:1px solid var(--line);margin:10px 0}
 @media print{header,nav,.scan,#msg,.noprint{display:none!important} body.pc{display:block} .card{border:0;padding:0} .tbl input{border:0}}
 .inl{border:1px solid transparent;background:transparent;font:inherit;color:inherit;width:100%;padding:4px 6px;border-radius:6px;box-sizing:border-box}
 .inl:hover{border-color:var(--line);background:#fff}.inl:focus{border-color:var(--pri);background:#fff;outline:none}
+.popis-ed{border:1px solid var(--line);border-radius:8px;padding:10px;min-height:120px;background:#fff;max-height:600px;overflow:auto}
+.popis-ed:focus{outline:2px solid var(--pri)}.popis-ed.chg{border-color:#e0a800;background:#fffdf3}
+.popis-ed table{border-collapse:collapse}.popis-ed td,.popis-ed th{border:1px solid var(--line);padding:3px 6px}
 .inl.chg{background:#fff6d6;border-color:#e0a800}
 #zmbar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#1f2937;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
 </style>
@@ -651,7 +654,11 @@ async karta(arg){
   // --- popis
   h+=`<div class="sec2"><h3>Popis</h3><div class="fgrid">${fld('Krátký popis','short_desc',{area:1})}</div>
      ${nav._popis?`<details style="margin-top:6px"><summary>Náhled popisu od pomocníka</summary><div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px">${nav._popis}</div></details>`:''}
-     ${!novy?'<div class="mut">Celý popis zatím jen v adminu Shoptetu.</div>':''}</div>`;
+     ${!novy?`<div class="f" style="margin-top:8px"><label>Popis (piš přímo do textu)</label>
+       <div style="display:flex;gap:4px;flex-wrap:wrap;margin:4px 0">${[['B','bold'],['I','italic'],['H2','formatBlock:h2'],['H3','formatBlock:h3'],['Odstavec','formatBlock:p'],['• Seznam','insertUnorderedList'],['1. Seznam','insertOrderedList']].map(([l,c])=>`<button class="btn small sec" onmousedown="event.preventDefault();popisCmd('${esc(code)}','${c}')">${l}</button>`).join('')}</div>
+       <div id="desc_ed" class="popis-ed${zv('description')!==undefined?' chg':''}" contenteditable="true" oninput="zm('${esc(code)}','description',this.innerHTML,this);$('#desc_html').value=this.innerHTML">${zv('description')??(p.description||'')}</div>
+       <details style="margin-top:4px"><summary class="mut">upravit HTML</summary><textarea id="desc_html" rows="10" style="width:100%;font-family:monospace;font-size:12px" oninput="zm('${esc(code)}','description',this.value);$('#desc_ed').innerHTML=this.value;$('#desc_ed').classList.add('chg')">${esc(zv('description')??(p.description||''))}</textarea></details>
+       ${!p.description?'<div class="mut">Popis se načte z exportu (šablona 43 – sloupec Popis) při příštím načtení dat.</div>':''}</div>`:''}</div>`;
   // --- čeká na zápis
   if(!novy&&(p.ceka||[]).length) h+=`<div class="sec2"><h3>Čeká na zápis do Shoptetu</h3>${p.ceka.map(c=>`<div class="mut">${esc(c.ts)} · ${esc(c.user)} · ${esc({nova_karta:'nová karta – založit',uprava:'úprava',naskladneni:'naskladnění',rozmery:'rozměry',presun:'přesun',prerazeni:'přeřazení',odpis:'oprava odpisu',pozice:'zápis pozice'}[c.kind]||c.kind)}${c.kind==='uprava'&&c.data?': '+esc(Object.keys(JSON.parse(c.data)).join(', ')):''}</div>`).join('')}</div>`;
   // --- tlačítka
@@ -978,6 +985,8 @@ async function vazAdd(code,k,v){ v=(v||'').trim(); if(!v) return; let r; try{ r=
   const L=vazAkt(code,k).map(x=>x.code); if(L.includes(c)) return msg('Už je v seznamu.'); zm(code,k,[...L,c]); vazRender(code); }
 function vazDel(code,k,c){ zm(code,k,vazAkt(code,k).map(x=>x.code).filter(x=>x!==c)); vazRender(code); }
 const cis=x=>x==null?'':String(x).replace(/^(-?\d+)\.0+$/,'$1');
+function popisCmd(code,c){ const ed=$('#desc_ed'); ed.focus(); const [cmd,arg]=c.split(':'); document.execCommand(cmd,false,arg||null);
+  zm(code,'description',ed.innerHTML,ed); $('#desc_html').value=ed.innerHTML; }
 function zm(code,k,v,el){ const Z=window._ZM=window._ZM||{}; (Z[code]=Z[code]||{})[k]=v; if(el) el.classList.add('chg'); zmBar(); }
 function zmPocet(){ return Object.values(window._ZM||{}).reduce((a,o)=>a+Object.keys(o).length,0); }
 function zmBar(){ let b=$('#zmbar'); const n=zmPocet(); if(!n){ if(b) b.remove(); return; }

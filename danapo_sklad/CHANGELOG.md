@@ -1,3 +1,6 @@
+## 0.17.2
+- Karta: celý popis produktu – načte se z exportu, upravuje se přímo v textu (tučně, nadpisy, seznamy) nebo jako HTML; uložením se zapíše do Shoptetu přes pomocníka.
+
 ## 0.17.1
 - Úpravy z aplikace, které ještě nejsou v Shoptetu, mají přednost před hodinovým exportem – na kartě se neukáže starý text.
 

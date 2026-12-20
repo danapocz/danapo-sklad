@@ -132,7 +132,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative"):
+for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -264,6 +264,7 @@ def import_csv(raw: bytes):
     c_price, c_vat, c_ext, c_mpn = col("price"), col("percentVat"), col("externalCode"), col("partNumber")
     c_vis, c_vvis, c_guid = col("productVisibility"), col("variantVisibility"), col("guid")
     c_cond, c_short = col("itemConditionGrade"), col("shortDescription")
+    c_desc = col("description")
     c_imgs = [c for c in cols if re.match(r"^image\d*$", c)]
     c_rel = sorted([c for c in cols if re.match(r"^relatedProduct\d*$", c)], key=lambda c: int(c[14:] or 1))
     c_alt = sorted([c for c in cols if re.match(r"^alternativeProduct\d*$", c)], key=lambda c: int(c[18:] or 1))
@@ -311,6 +312,7 @@ def import_csv(raw: bytes):
                 guid=(r.get(c_guid) or "").strip() if c_guid else None,
                 condition=(r.get(c_cond) or "").strip() if c_cond else None,
                 short_desc=(r.get(c_short) or "").strip() if c_short else None,
+                description=(r.get(c_desc) or "").strip() if c_desc else None,
                 images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
                 categories=json.dumps([x.strip() for x in (r.get(c) for c in c_cats) if x and x.strip()], ensure_ascii=False) if c_cats else None,
                 related=json.dumps([x.strip() for x in (r.get(c) for c in c_rel) if x and x.strip()], ensure_ascii=False) if c_rel else None,
@@ -337,10 +339,10 @@ def import_csv(raw: bytes):
         CON.commit()
     try:   # nezapsané úpravy z aplikace mají přednost před exportem (aby se neukazoval starý text)
         for r in q("SELECT product, data FROM pending WHERE done=0 AND kind='uprava'"):
-            z = {k: v for k, v in json.loads(r["data"] or "{}").items() if k in ("name", "short_desc", "ean", "w", "h", "d", "weight", "brand", "mpn", "ext_code", "condition", "vat")}
+            z = {k: v for k, v in json.loads(r["data"] or "{}").items() if k in ("name", "short_desc", "description", "ean", "w", "h", "d", "weight", "brand", "mpn", "ext_code", "condition", "vat")}
             if z:
                 ex("UPDATE products SET " + ",".join(f"{k}=?" for k in z) + " WHERE code=?", (*z.values(), r["product"]))
-        m = {"nazev": "name", "kratky_popis": "short_desc", "ean": "ean", "vaha": "weight"}
+        m = {"nazev": "name", "kratky_popis": "short_desc", "popis_html": "description", "ean": "ean", "vaha": "weight"}
         for r in q("SELECT code, zapis FROM ai WHERE zapis_id IS NOT NULL AND zapis_vysledek IS NULL"):
             z = json.loads(r["zapis"] or "{}")
             for k, col_ in m.items():
@@ -765,7 +767,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.17.1"
+    server_version = "SkladDANAPO/0.17.2"
 
     def log_message(self, fmt, *args):
         pass
@@ -1370,7 +1372,7 @@ class H(BaseHTTPRequestHandler):
                 p = product_row(code)
                 if not p:
                     return self.err("Zboží nenalezeno")
-                povolene = {"name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
+                povolene = {"description": "description", "name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
                             "brand": "brand", "condition": "condition", "short_desc": "short_desc", "variant": "variant",
                             "w": "w", "h": "h", "d": "d", "weight": "weight"}
                 zmeny = {}
@@ -1810,7 +1812,7 @@ def pridej_cenu(code, cena, user, zdroj=""):
        (now(), user, code, 0, "", "", None, "cena", json.dumps({"cena": cena, "zdroj": zdroj}, ensure_ascii=False)))
 
 
-UPRAVA_NA_ZAPIS = {"name": "nazev", "short_desc": "kratky_popis", "ean": "ean", "weight": "vaha"}
+UPRAVA_NA_ZAPIS = {"name": "nazev", "short_desc": "kratky_popis", "description": "popis_html", "ean": "ean", "weight": "vaha"}
 
 
 def zapis_pozadavek(code, zmeny, user, zadani="", pending_id=None):
@@ -1861,7 +1863,7 @@ def ai_seznam(code):
                 try:   # zapsané hodnoty hned i do aplikace
                     if json.loads(v).get("ok"):
                         z = json.loads(r["zapis"] or "{}")
-                        m = {"nazev": "name", "kratky_popis": "short_desc", "ean": "ean", "vaha": "weight"}
+                        m = {"nazev": "name", "kratky_popis": "short_desc", "popis_html": "description", "ean": "ean", "vaha": "weight"}
                         for k, col in m.items():
                             if k in z:
                                 ex(f"UPDATE products SET {col}=? WHERE code=?", (z[k], r["code"]))
@@ -1943,6 +1945,8 @@ def karta(code):
             if x:
                 return x
         return []
+    if not hlavni.get("description"):
+        hlavni["description"] = next((v.get("description") for v in var if v.get("description")), "")
     hlavni["vazby"] = {}
     for k in ("related", "alternative"):
         cek = q1("SELECT data FROM pending WHERE done=0 AND kind='vazby' AND product IN (%s) ORDER BY id DESC LIMIT 1" %
