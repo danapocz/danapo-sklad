@@ -1,3 +1,6 @@
+## 0.19.7
+- Oprava související/podobné: karty s variantami (např. 62878) nemají v Shoptetu vlastní kód, import je přeskakoval. Teď se posílá kód první varianty (62878/1); ověření porovnává podle karet.
+
 ## 0.19.6
 - „Načíst teď z exportu“: když už načítání běží na pozadí, aplikace to napíše (dřív ukázala „Načteno – řádků.“).
 

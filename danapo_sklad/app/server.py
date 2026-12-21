@@ -2467,8 +2467,8 @@ def vazby_xml():
                   "data": {"related": json.loads(r["related"] or "[]"), "alternative": json.loads(r.get("alternative") or "[]")}}}
     for key, it in st.items():
         p, dta = it["p"], it["data"]
-        rel = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("related", []))
-        alt = "".join(f"<CODE>{e(c)}</CODE>" for c in dta.get("alternative", []))
+        rel = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in dta.get("related", []))
+        alt = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in dta.get("alternative", []))
         if key.startswith("#"):
             kod = f"<CODE>{e(p['code'])}</CODE>"
         else:
@@ -2479,6 +2479,21 @@ def vazby_xml():
                  + (f"<ALTERNATIVE_PRODUCTS>{alt}</ALTERNATIVE_PRODUCTS>" if alt else "") + f"{kod}</SHOPITEM>")
     o.append("</SHOP>")
     return "\n".join(o)
+
+
+def kod_pro_vazbu(c):
+    """Karta s variantami nemá v Shoptetu vlastní kód (62878), jen kódy variant (62878/1…) – do importu jde kód první varianty."""
+    c = str(c).strip()
+    if product_row(c):
+        return c
+    v = q1("SELECT code FROM products WHERE pair_code=? ORDER BY code LIMIT 1", (c,))
+    return v["code"] if v else c
+
+
+def kod_karty(c):
+    """Opačně: kód varianty → kód karty (pro porovnání vazeb)."""
+    p = product_row(str(c).strip())
+    return (p.get("pair_code") or p["code"]) if p else str(c).strip()
 
 
 def vazby_overit():
@@ -2494,7 +2509,8 @@ def vazby_overit():
                 if x:
                     return x
             return []
-        if all(sorted(mam(k)) == sorted(it["data"].get(k, [])) for k in ("related", "alternative")):
+        if all(sorted({kod_karty(x) for x in mam(k)}) == sorted({kod_karty(x) for x in it["data"].get(k, [])})
+               for k in ("related", "alternative")):
             for i in it["ids"]:
                 ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), i))
 
