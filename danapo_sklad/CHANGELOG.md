@@ -1,3 +1,6 @@
+## 0.20.3
+- Načítání velkého exportu (XLSX, každou hodinu) běží v samostatném procesu – aplikace během něj už nezpomaluje.
+
 ## 0.20.2
 - Rezervace k nachystání se ukazují nahoře ve Vychystávání (všechny režimy) a jako upozornění na úvodní stránce.
 

@@ -8,6 +8,7 @@ import csv
 import io
 import json
 import os
+import sys
 import re
 import sqlite3
 import threading
@@ -181,52 +182,24 @@ def _num(v):
 
 
 def _xlsx_rows(raw: bytes):
-    """Přečte první list XLSX (jen standardní knihovna)."""
-    import zipfile
-    import xml.etree.ElementTree as ET
-    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-    z = zipfile.ZipFile(io.BytesIO(raw))
-    shared = []
-    if "xl/sharedStrings.xml" in z.namelist():
-        for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
-            shared.append("".join(t.text or "" for t in si.iter("{%s}t" % ns["m"])))
-    sheets = sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet"))
-    M = "{%s}" % ns["m"]
-
-    def colidx(ref):
-        n = 0
-        for ch in ref:
-            if ch.isalpha():
-                n = n * 26 + (ord(ch.upper()) - 64)
-            else:
-                break
-        return n - 1
-
-    # čte list postupně řádek po řádku, aby velký export nezabral moc paměti
-    with z.open(sheets[0]) as fh:
-        for ev, row in ET.iterparse(fh, events=("end",)):
-            if row.tag != M + "row":
-                continue
-            vals = {}
-            for c in row.findall(M + "c"):
-                t = c.get("t")
-                if t == "inlineStr":
-                    v = "".join(x.text or "" for x in c.iter(M + "t"))
-                else:
-                    ve = c.find(M + "v")
-                    v = ve.text if ve is not None else ""
-                    if t == "s" and v != "":
-                        v = shared[int(v)]
-                    elif t in (None, "n") and v:
-                        try:
-                            f = float(v)
-                            v = str(int(f)) if f.is_integer() else str(f)
-                        except ValueError:
-                            pass
-                vals[colidx(c.get("r") or "A")] = v or ""
-            row.clear()
-            if vals:
-                yield [vals.get(i, "") for i in range(max(vals) + 1)]
+    """XLSX se čte v samostatném procesu (Python by jinak během parsování brzdil celou aplikaci)."""
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+        tf.write(raw)
+        cesta = tf.name
+    try:
+        pr = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "xlsx_util.py"), cesta],
+                              stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        for line in pr.stdout:
+            yield json.loads(line)
+        if pr.wait() != 0:
+            raise ValueError("Čtení XLSX exportu selhalo")
+    finally:
+        try:
+            os.remove(cesta)
+        except OSError:
+            pass
 
 
 def import_csv(raw: bytes):
