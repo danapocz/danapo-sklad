@@ -850,6 +850,25 @@ class H(BaseHTTPRequestHandler):
         path = u.path
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         try:
+            if path == "/api/pomocnik/fronta":   # zápisy přes pomocníka (Shoptet MCP), které ještě nemají výsledek nebo selhaly
+                out = []
+                for r in q("SELECT id, code, ts, user, zadani, zapis, zapis_id, zapis_vysledek FROM ai WHERE zapis_id IS NOT NULL "
+                           "AND (zapis_vysledek IS NULL OR zapis_vysledek NOT LIKE '%\"ok\": true%') ORDER BY ts DESC LIMIT 100"):
+                    if not r["zapis_vysledek"]:
+                        v = _vysledek(r["zapis_id"])
+                        if v:
+                            ex("UPDATE ai SET zapis_vysledek=? WHERE id=?", (v, r["id"]))
+                            r["zapis_vysledek"] = v
+                    try:
+                        vv = json.loads(r["zapis_vysledek"] or "null")
+                    except Exception:
+                        vv = None
+                    if vv and vv.get("ok"):
+                        continue
+                    r["name"] = (product_row(r["code"]) or {}).get("name") or ""
+                    r["chyba"] = (vv or {}).get("chyba") if vv else None
+                    out.append(r)
+                return self.send(out)
             if path.startswith("/api/rezervace"):
                 r_ = rez_get(self, path, qs)
                 if r_ is not None:

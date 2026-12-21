@@ -1,3 +1,6 @@
+## 0.20.7
+- „K zápisu do Shoptetu“ rozdělené na karty podle toho, kdy a jak se co zapíše: ☀ Přes den (xx:24), 🌙 V noci (úplný import ~3:00), 🤖 Pomocník (do pár minut, i chyby), ✋ Ručně v adminu. U každé karty krátké vysvětlení.
+
 ## 0.20.6
 - Zařadit bednu: štítek bedny se pozná i jako „3“, „Bedna 3“, „N-3“ (stejně jako v příjmu).
 

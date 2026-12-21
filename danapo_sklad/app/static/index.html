@@ -717,7 +717,10 @@ async karta(arg){
 // ---------- SHOPTET
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
-  const [rows,fd]=await Promise.all([api('api/pending'),api('api/feed')]);
+  const [rows,fd,pom]=await Promise.all([api('api/pending'),api('api/feed'),api('api/pomocnik/fronta').catch(()=>[])]);
+  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet'];
+  const sk=r=>DEN.includes(r.kind||'presun')?'den':r.kind==='vazby'?'noc':'rucne';
+  const tab=window._shTab||'den'; const pocet={den:rows.filter(r=>sk(r)==='den').length,noc:rows.filter(r=>sk(r)==='noc').length,pom:pom.length,rucne:rows.filter(r=>sk(r)==='rucne').length};
   const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
     if(r.kind==='nova_karta'){const d=JSON.parse(r.data||'{}');return `<b>${esc(d.name||'')}</b> · kódy ${esc((d.kody||[]).join(', '))} · ${d.price?fmt(d.price)+' Kč':'cena?'}`;}
@@ -725,6 +728,8 @@ async shoptet(){
     if(r.kind==='vazby'){const d=JSON.parse(r.data||'{}');return `související: ${esc((d.related||[]).join(', ')||'–')} · podobné: ${esc((d.alternative||[]).join(', ')||'–')} <span class="mut">(úplný import v noci)</span>`;}
     if(r.kind==='cena'){const d=JSON.parse(r.data||'{}');return `nová cena <b>${fmt(d.cena)} Kč</b> ${d.zdroj?'('+esc(d.zdroj)+')':''}`;}
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
+    if(r.kind==='rezervace') return `−${fmt(r.qty)} ks ze skladu ${esc(r.from_stock)}${r.src_box?` <span class="mut">(vzato z ${esc(r.src_box)})</span>`:''}`;
+    if(r.kind==='rezervace_zpet') return `+${fmt(r.qty)} ks zpět do skladu ${esc(r.to_stock)}${r.dst_box?` <span class="mut">(na ${esc(r.dst_box)})</span>`:''}`;
     return `${fmt(r.qty)} ks · ${esc(r.from_stock)} → ${esc(r.to_stock)}: <span class="code">${esc(r.location||'(bez pozice)')}</span>`; };
   const odl=Object.entries(fd.odlozene||{});
   const feedBox=`<div class="card"><h2>📤 Automatický zápis do Shoptetu</h2>
@@ -738,12 +743,22 @@ async shoptet(){
      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn small sec" href="api/feed.xml" target="_blank" style="text-decoration:none">👁 Náhled feedu</a>
       <button class="btn small" onclick="if(confirm('Nahrát teď připravené změny (${fd.pripraveno})? Shoptet si je stáhne v nejbližším naplánovaném čase (xx:24).'))api('api/feed/odeslat',{}).then(r=>{msg('Nahráno: '+r.polozek+' položek');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'))">📤 Nahrát teď</button></div>`}</div>`;
   const stavR=r=>r.feed_err?`<div style="color:var(--bad)">⚠ ${esc(r.feed_err)}</div><button class="btn small sec" onclick="api('api/feed/znovu',{ids:[${r.id}]}).then(()=>go('shoptet'))">↻ Poslat znovu</button>`:(r.feed_id?'<div class="mut">📤 odesláno, čeká na ověření</div>':'');
-  $('#view').innerHTML=feedBox+`<div class="card"><p class="mut">Změny z aplikace, které je potřeba zapsat do Shoptetu. Přesuny a pozice jdou automaticky (po ověření zmizí samy). Ostatní (úpravy karet, nové karty) zatím zapisuje Claude nebo CSV.</p>
-   <table class="tbl"><tr><th>Druh</th><th>Kód</th><th>Název</th><th>Co</th><th>Kdo</th><th></th></tr>
-   ${rows.map(r=>`<tr><td>${druh(r)}</td><td style="white-space:nowrap">${kc(r.product)}</td><td>${esc(r.name||'')}</td><td>${co(r)}${stavR(r)}</td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
-     <td><button class="btn small sec" title="označit jen tento řádek jako zapsaný" onclick="if(confirm('Tento řádek je zapsaný v Shoptetu?'))api('api/pending/done',{ids:[${r.id}]}).then(()=>go('shoptet'))">✔</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nic nečeká.</td></tr>'}</table>
-   ${rows.length?`<div class="grid" style="margin-top:12px"><a class="btn sec" href="api/pending.csv" style="text-decoration:none">⬇ Stáhnout CSV</a>
-   <button class="btn ok" onclick="if(confirm('Opravdu jsou všechny změny zapsané v Shoptetu?'))api('api/pending/done',{ids:[${rows.map(r=>r.id)}]}).then(()=>go('shoptet'))">✔ Vše zapsáno</button></div>`:''}</div>`;
+  const tabs=[['den','☀ Přes den','každou hodinu v xx:24'],['noc','🌙 V noci','úplný import cca 3:00'],['pom','🤖 Pomocník','do pár minut'],['rucne','✋ Ručně v adminu','udělá David']];
+  const popis={den:`<b>Automatický přenos přes den</b> – kusy, pozice, ceny, rezervace. Shoptet si změny stáhne v <b>xx:24</b> (další: <b>${esc(fd.dalsi||'?')}</b>); změny je potřeba mít připravené aspoň ~5 min předem. Po dalším načtení exportu se ověří a řádky zmizí samy.`,
+    noc:'<b>Noční úplný import</b> – související a podobné produkty. Zapíše se jednou denně v noci (cca 3:00), ráno po načtení exportu se ověří a řádky zmizí samy.',
+    pom:'<b>Pomocník (Claude v HA) přes Shoptet</b> – texty karet, rozměry, váha, EAN, příznak Nové/Použité, dostupnost, fotky. Obvykle do pár minut. Tady jsou jen zápisy, které ještě běží nebo selhaly – hotové zmizí samy.',
+    rucne:'<b>Musí se udělat ručně v adminu Shoptetu</b> – to, co zatím neumí ani automatický přenos, ani pomocník (pole Stav zboží, DPH, založení nové karty). Po udělání dej u řádku ✔.'}[tab];
+  const tabsHtml=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k,t,pz])=>`<button class="btn small ${k===tab?'':'sec'}" onclick="window._shTab='${k}';go('shoptet')">${t} <b>${pocet[k]}</b><br><span style="font-weight:400;font-size:11px">${pz}</span></button>`).join('')}</div>`;
+  const list=rows.filter(r=>sk(r)===tab);
+  const tabulka=`<table class="tbl"><tr><th>Druh</th><th>Kód</th><th>Název</th><th>Co</th><th>Kdo</th><th></th></tr>
+   ${list.map(r=>`<tr><td>${druh(r)}</td><td style="white-space:nowrap">${kc(r.product)}</td><td>${esc(r.name||'')}</td><td>${co(r)}${stavR(r)}</td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
+     <td><button class="btn small sec" title="označit jen tento řádek jako zapsaný" onclick="if(confirm('Tento řádek je opravdu zapsaný v Shoptetu? (Řádky přes den a v noci zmizí samy – ručně jen když víš, že je to hotové.)'))api('api/pending/done',{ids:[${r.id}]}).then(()=>go('shoptet'))">✔</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nic nečeká. 👍</td></tr>'}</table>`;
+  const pomHtml=`<table class="tbl"><tr><th>Kód</th><th>Název</th><th>Co</th><th>Kdy</th><th>Stav</th></tr>
+   ${pom.map(r=>{ let z={}; try{z=JSON.parse(r.zapis||'{}')}catch(e){} return `<tr><td style="white-space:nowrap">${kc(r.code)}</td><td>${esc(r.name||'')}</td><td>${esc(Object.keys(z).join(', '))}<div class="mut">${esc(r.zadani||'')}</div></td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
+     <td>${r.chyba?`<span style="color:var(--bad)">⚠ ${esc(r.chyba)}</span>`:r.zapis_vysledek?'<span style="color:var(--bad)">⚠ nezapsáno</span>':'⏳ zapisuje se'}</td></tr>`; }).join('')||'<tr><td colspan=5 class="mut">Nic neběží. 👍</td></tr>'}</table>
+   <div class="mut" style="margin-top:6px">Když tu něco visí dlouho (déle než 15 min), pomocník nejspíš neběží – zkontroluj okno „pomocnik“ v Claude Code.</div>`;
+  $('#view').innerHTML=tabsHtml+`<div class="card"><p>${popis}</p>${tab==='pom'?pomHtml:tabulka}
+   ${tab==='rucne'&&list.length?`<div class="grid" style="margin-top:12px"><a class="btn sec" href="api/pending.csv" style="text-decoration:none">⬇ Stáhnout CSV</a></div>`:''}</div>`+(tab==='den'||tab==='noc'?feedBox:'');
 },
 
 async historie(){
