@@ -1,3 +1,7 @@
+## 0.18.4
+- Přenos: když si Shoptet soubor nestáhl (nic se nezměnilo), položky se samy pošlou znovu – žádné „⚠ nezapsal“.
+- Feed obsahuje čas vytvoření (Shoptet jinak stejný obsah přeskočí).
+
 ## 0.18.3
 - Časy přenosu podle nabídky Shoptetu: 8:24–19:24 (7:24 Shoptet nenabízí). Starý výchozí seznam se přepne sám.
 

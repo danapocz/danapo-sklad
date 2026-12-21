@@ -787,7 +787,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.18.3"
+    server_version = "SkladDANAPO/0.18.4"
 
     def log_message(self, fmt, *args):
         pass
@@ -2114,6 +2114,7 @@ def feed_stav():
             continue
         amt = {s: (p.get(a) or 0) for s, a, _ in SKLADY}
         loc = {s: bez_kontroly(p.get(l) or "") for s, _, l in SKLADY}
+        zaklad = {"amt": dict(amt), "loc": dict(loc), "cena": p.get("price")}
         ubylo, nastaveno = set(), set()
         cena = None
         for r in rr:
@@ -2140,7 +2141,7 @@ def feed_stav():
         loc_out = {s: (loc_shoptet(code, v) if s in (SKLAD_P1, SKLAD_NEZARAZENE) and (v or s == SKLAD_P1) else v)
                    for s, v in loc.items()}
         polozky.append({"code": code, "name": p.get("name") or "", "pair": p.get("pair_code") or "",
-                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena})
+                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena, "zaklad": zaklad})
     return polozky, odlozene
 
 
@@ -2158,7 +2159,8 @@ def feed_xml(polozky):
         cena = f"<PRICE_VAT>{_n(it['cena'])}</PRICE_VAT>" if it.get("cena") is not None else ""
         return f"{cena}<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
 
-    out = ['<?xml version="1.0" encoding="utf-8"?>', "<SHOP>"]
+    # čas v souboru: Shoptet přeskočí import, když se obsah nezměnil – stejné změny poslané znovu by jinak nezapsal
+    out = ['<?xml version="1.0" encoding="utf-8"?>', f"<!-- Sklad DANAPO {now()} -->", "<SHOP>"]
     skup = {}
     for it in polozky:
         skup.setdefault(it["pair"] or ("#" + it["code"]), []).append(it)
@@ -2304,6 +2306,11 @@ def feed_overit(vse=False):
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
             elif vse:
                 continue   # ještě nezapsáno – pošle se znovu
+            elif it.get("zaklad") and all(_stejne(bez_kontroly(p.get(l) or ""), it["zaklad"]["loc"][s]) for s, _, l in SKLADY) \
+                    and all(abs((p.get(a) or 0) - (it["zaklad"]["amt"][s] - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY):
+                # Shoptet nic nezměnil (soubor si nestáhl) → poslat znovu v dalším přenosu, žádná chyba
+                for i in it["ids"]:
+                    ex("UPDATE pending SET feed_id=NULL WHERE id=? AND done=0", (i,))
             else:
                 chyby.append(it["code"])
                 for i in it["ids"]:
