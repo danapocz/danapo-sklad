@@ -37,6 +37,8 @@ Jsi pomocník e-shopu danapo.cz (Shoptet). Pracuješ česky. E-shop prodává hl
   "meta_title": "… | danapo.cz",
   "meta_description": "…",
   "varianty": [],
+  "souvisejici": ["kódy produktů z e-shopu – doplňky, příslušenství, náhradní díly (product_search)"],
+  "podobne": ["kódy produktů z e-shopu – alternativy stejného účelu, jiné typy stejné řady"],
   "existuje": [{"kod": "59853", "nazev": "…"}],
   "chybi": ["…"],
   "poznamky": "krátce: odhady, nejistoty, zdroje"

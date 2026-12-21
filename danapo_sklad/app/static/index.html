@@ -629,6 +629,10 @@ async karta(arg){
   else if((p.varianty||[]).length>1){ h+=`<div class="sec2"><h3>Varianty (${p.varianty.length})</h3><table class="tbl"><tr><th></th><th>Kód</th><th>Varianta</th><th>Cena</th><th>EAN</th><th>Skladem</th><th>Kde leží</th></tr>
      ${p.varianty.map(v=>`<tr style="cursor:pointer;${v.code===code?'background:#eef2ff':''}" onclick="go('karta','${esc(v.code)}')"><td>${th({img:v.img,product:v.code,name:(v.variant||'')+' '+(p.name||'')})}</td><td style="white-space:nowrap">${kc(v.code)}</td><td>${esc(v.variant||'')}</td><td onclick="event.stopPropagation()"><input class="inl${((window._ZM||{})[v.code]||{}).price!==undefined?' chg':''}" style="width:80px" inputmode="decimal" value="${esc(cis(((window._ZM||{})[v.code]||{}).price??v.price))}" oninput="zm('${esc(v.code)}','price',this.value,this)"></td><td onclick="event.stopPropagation()"><input class="inl${((window._ZM||{})[v.code]||{}).ean!==undefined?' chg':''}" style="width:130px" value="${esc(((window._ZM||{})[v.code]||{}).ean??v.ean??'')}" oninput="zm('${esc(v.code)}','ean',this.value,this)"></td><td class="mut">${stock(v)}</td><td class="mut">${v.kde.map(k=>esc(k.box)+' ('+fmt(k.qty)+')').join(', ')}</td></tr>`).join('')}</table></div>`; }
   // --- související a podobné produkty
+  if(novy){
+    h+=`<div class="sec2"><h3>Související a podobné produkty</h3><div class="mut">Kódy produktů ze shopu oddělené čárkou. Zapíšou se v noci po založení karty.</div>
+      <div class="f"><label>Související (doplňky, příslušenství)</label><input style="width:100%" value="${esc((F.souvisejici||[]).join(', '))}" onchange="_E.souvisejici=spKody(this.value)"></div>
+      <div class="f"><label>Podobné / alternativy</label><input style="width:100%" value="${esc((F.podobne||[]).join(', '))}" onchange="_E.podobne=spKody(this.value)"></div></div>`; }
   if(!novy){ window._vaz=window._vaz||{}; window._vaz[code]=p.vazby||{related:[],alternative:[]};
     h+=`<div class="sec2"><h3>Související a podobné produkty</h3><div id="vazby_box"></div></div>`; setTimeout(()=>vazRender(code),20); }
   // --- Claude: kontrola a úprava karty
@@ -1123,6 +1127,7 @@ async function cekejNaDohledani(){
   if(Array.isArray(v.kategorie)&&v.kategorie.length){ F.categories=v.kategorie; }
   if(Array.isArray(v.varianty)&&v.varianty.length){ F.varianty=v.varianty; }
   F.popis_html=v.popis_html||''; F.meta_title=v.meta_title||''; F.meta_description=v.meta_description||'';
+  F.souvisejici=Array.isArray(v.souvisejici)?v.souvisejici:[]; F.podobne=Array.isArray(v.podobne)?v.podobne:[];
   N._existuje=v.existuje||[]; N._chybi=v.chybi||[]; N._poznamky=v.poznamky||''; N._popis=v.popis_html||'';
   N._cena_nova=v.cena_nova_min?(v.cena_nova_min+' Kč'+(v.cena_nova_zdroj?' ('+v.cena_nova_zdroj+')':'')):'';
   window._navrh=N; if(S.view==='karta'&&S.arg&&S.arg.novy){ go('karta',{novy:true}); msg('Hotovo – žlutá pole jsou návrhy, zkontroluj je.','ok'); }
@@ -1170,6 +1175,7 @@ async function ukUlozNovy(){
 async function ukolyImport(){ const f=$('#ukf').files[0]; if(!f) return msg('Vyber soubor.','bad');
   try{ const r=await api('api/ukoly/import',JSON.parse(await f.text())); msg(`✔ Načteno ${r.nove} úkolů`+(r.uz_byly?` (${r.uz_byly} už v aplikaci bylo)`:'')); }catch(e){msg(esc(e.message),'bad')} }
 async function ukBadge(){ try{ const p=await api('api/ukoly/pocty'); const a=document.querySelector('#side a[data-v="ukoly"] b'); if(a) a.textContent=p.sklad?p.sklad:''; }catch(e){} }
+function spKody(v){ return String(v||'').split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean); }
 function galSel(el){ const m=$('#galMain'); if(m) m.src=el.src; el.closest('.th2').querySelectorAll('img').forEach(i=>i.classList.toggle('act',i===el)); }
 function autoH(el){ el.style.height='auto'; el.style.height=el.scrollHeight+'px'; }
 function zm(code,k,v,el){ const Z=window._ZM=window._ZM||{}; (Z[code]=Z[code]||{})[k]=v; if(el) el.classList.add('chg'); zmBar(); }

@@ -1,3 +1,7 @@
+## 0.19.5
+- Nová karta: celý popis od Clauda se uloží i do aplikace (dřív se na kartě neukázal, dokud ho nepřinesl export).
+- Nová karta: Claude při dohledání navrhne i související a podobné produkty; ve formuláři nové karty jdou upravit a po založení na shopu se zapíšou nočním importem.
+
 ## 0.19.4
 - Fotky se při nahrání zmenší na obvyklou velikost (delší strana 1600 px, JPEG, otočení podle telefonu) – už v prohlížeči, takže i nahrání je rychlé. Starší velké fotky se zmenší při prvním zobrazení.
 - Pořadí fotek: pod náhledem ◀ ▶ posun a ★ „dát jako hlavní“.

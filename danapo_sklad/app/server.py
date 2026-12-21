@@ -1546,6 +1546,8 @@ class H(BaseHTTPRequestHandler):
                         json.dumps(f_.get("categories") or [], ensure_ascii=False), num(g("price")), num(f_.get("vat")),
                         f_.get("condition", ""), f_.get("short_desc", ""), num(f_.get("w")), num(f_.get("h")), num(f_.get("d")),
                         num(g("weight")), ts))
+                    if f_.get("popis_html"):
+                        ex("UPDATE products SET description=? WHERE code=?", (f_["popis_html"], code))
                 f_["kody"] = kody
                 f_["kod"] = base
                 hid = log(user, "nova_karta", base, 0, "", "", f_["name"])
@@ -1571,6 +1573,12 @@ class H(BaseHTTPRequestHandler):
                         ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box)"
                            " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (ts, user, code, ks, "", to_stock,
                                                               unsorted_label(dst) if dst.startswith("N-") else dst, h2, "naskladneni", "", dst))
+                vz_ = {k: [c.strip() for c in (f_.get(src) or []) if str(c).strip()] for k, src in (("related", "souvisejici"), ("alternative", "podobne"))}
+                if vz_["related"] or vz_["alternative"]:
+                    try:
+                        uloz_vazby(base if not varianty else kody[0], vz_, user)
+                    except Exception as e:  # noqa
+                        print("Vazby nové karty:", e)
                 return self.send({"ok": True, "kod": base, "kody": kody})
 
             if path == "/api/naskladnit":
