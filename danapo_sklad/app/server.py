@@ -983,6 +983,12 @@ class H(BaseHTTPRequestHandler):
                 fn = os.path.join(SHARE, "fotky", re.sub(r"[^\w.-]", "", parts[3]), re.sub(r"[^\w.-]", "", parts[4]))
                 if not os.path.isfile(fn):
                     return self.err("Fotka nenalezena", 404)
+                if fn.lower().endswith((".jpg", ".jpeg")) and os.path.getsize(fn) > 700_000 and "/nahled/" not in fn:
+                    try:   # starší velké fotky se zmenší při prvním zobrazení
+                        with open(fn, "rb") as f:
+                            zmensi_fotku(f.read(), fn)
+                    except Exception as e:  # noqa
+                        print("Zmenšení fotky:", e)
                 with open(fn, "rb") as f:
                     ct = "image/png" if fn.lower().endswith(".png") else "image/jpeg"
                     return self.send(None, ctype=ct, raw=f.read())
@@ -1378,12 +1384,23 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Fotka je moc velká (max 15 MB)")
                 d_ = os.path.join(SHARE, "fotky", code.split("/")[0])
                 os.makedirs(d_, exist_ok=True)
-                n = len(os.listdir(d_)) + 1
-                ext = ".png" if raw[:4] == b"\x89PNG" else ".jpg"
-                fn = f"{code}_{n:02d}{ext}"
-                with open(os.path.join(d_, fn), "wb") as f:
-                    f.write(raw)
-                return self.send({"ok": True, "soubor": fn})
+                cisla = [int(m.group(1)) for m in (re.search(r"_(\d+)\.\w+$", f) for f in os.listdir(d_)) if m]
+                n = max(cisla or [0]) + 1
+                fn = f"{code}_{n:02d}.jpg"
+                try:
+                    zmensi_fotku(raw, os.path.join(d_, fn))
+                except Exception as e:  # noqa
+                    return self.err(f"Fotku nejde přečíst: {e}")
+                poradi = foto_seznam(d_)
+                return self.send({"ok": True, "soubor": fn, "poradi": poradi})
+            if path == "/api/foto/poradi":
+                d_ = os.path.join(SHARE, "fotky", re.sub(r"[^\w-]", "", d["code"]))
+                if not os.path.isdir(d_):
+                    return self.err("Karta nemá žádné fotky")
+                ok = [f for f in d.get("poradi", []) if os.path.isfile(os.path.join(d_, re.sub(r"[^\w.-]", "", f)))]
+                with open(os.path.join(d_, "_poradi.json"), "w", encoding="utf-8") as f:
+                    json.dump(ok, f)
+                return self.send({"ok": True, "poradi": foto_seznam(d_)})
             if path == "/api/foto/smazat":
                 fn = os.path.join(SHARE, "fotky", re.sub(r"[^\w-]", "", d["code"]), re.sub(r"[^\w.-]", "", d["soubor"]))
                 if os.path.isfile(fn):
@@ -2053,8 +2070,41 @@ def karta(code):
     hlavni["ceka"] = q("SELECT id, kind, data, ts, user FROM pending WHERE done=0 AND product IN (%s)" %
                        ",".join("?" * len(var)), tuple(v["code"] for v in var))
     fd = os.path.join(SHARE, "fotky", base)
-    hlavni["fotky_nove"] = sorted(os.listdir(fd)) if os.path.isdir(fd) else []
+    hlavni["fotky_nove"] = foto_seznam(fd) if os.path.isdir(fd) else []
     return hlavni
+
+
+FOTO_PRIPONY = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+
+
+def foto_seznam(d_):
+    """Fotky karty v nastaveném pořadí (_poradi.json), nové na konec."""
+    soubory = sorted(f for f in os.listdir(d_) if f.lower().endswith(FOTO_PRIPONY))
+    try:
+        with open(os.path.join(d_, "_poradi.json"), encoding="utf-8") as f:
+            por = [x for x in json.load(f) if x in soubory]
+    except Exception:
+        por = []
+    return por + [f for f in soubory if f not in por]
+
+
+def zmensi_fotku(data, out, maxpx=1600, kvalita=85):
+    """Fotka do obvyklé velikosti: otočení podle EXIF, delší strana max 1600 px, JPEG ~200–400 kB."""
+    import io
+    from PIL import Image, ImageOps
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ("RGBA", "LA", "P"):
+        img = img.convert("RGBA")
+        bg = Image.new("RGB", img.size, "white")
+        bg.paste(img, mask=img.split()[-1])
+        img = bg
+    else:
+        img = img.convert("RGB")
+    img.thumbnail((maxpx, maxpx), Image.LANCZOS)
+    tmp = out + ".tmp"
+    img.save(tmp, "JPEG", quality=kvalita, optimize=True, progressive=True)
+    os.replace(tmp, out)
 
 
 # ---------------------------------------------------------------- tisk štítků (Zebra, ZPL přes síť)
