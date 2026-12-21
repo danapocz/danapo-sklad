@@ -69,10 +69,16 @@ Dostaneš kód karty (`kod`), její GUID (`guid`) a zadání od Davida (`zadani`
   "parametr_varianty": {"nazev": "Varianta potenciometru", "zobrazit": "Varianta"},
   "souvisejici": ["kódy produktů z e-shopu – doplňky, příslušenství, náhradní díly"],
   "podobne": ["kódy produktů z e-shopu – alternativy stejného účelu"],
+  "fotky": [{"zdroj": "URL původní fotky z product_detail include=images", "text": "ILUSTRAČNÍ FOTO / cena za 1 ks", "pozice": "dole", "poradi": 2, "nahled": "api/foto/nahled/<id požadavku>-1.jpg"}],
   "zmeny": ["co a proč, krátce"],
   "poznamky": "nejistoty, odhady (✎), zdroje"
 }
 ```
+
+### Fotky (jen když o ně zadání žádá)
+Kopii fotky s textem udělej skriptem (nic jiného s obrázky nedělej):
+`python3 /share/danapo_sklad/pomocnik/fotka.py --zdroj "<URL fotky>" --text "<řádek 1 / řádek 2>" --out /share/danapo_sklad/fotky/nahled/<id požadavku>-<n>.jpg [--pozice nahore]`
+URL fotek dá product_detail s include=images. Do výstupu dej pole `fotky` (viz schéma) – `nahled` je cesta, pod kterou aplikace náhled ukáže. Původní fotky neměň ani nemaž.
 
 ## Fáze ZAPSAT (zápis schválených změn)
 Dostaneš `guid`, `kod` a `zmeny` (jen pole, která David schválil). Zapiš PŘESNĚ tyto hodnoty, nic jiného neměň, texty nepřepisuj ani nezkracuj:
@@ -81,5 +87,6 @@ Dostaneš `guid`, `kod` a `zmeny` (jen pole, která David schválil). Zapiš PŘ
 - `varianty` (seznam): pro každou variantu zapiš uvedená pole (ean, kod_vyrobce, rozmery, vaha) přes product_update variants.
 - `parametr_varianty` + `popisek`/`poradi` u variant: nejdřív variant_parameters_list – když parametr se stejným názvem existuje, použij ho a chybějící hodnoty přidej (variant_parameter_values_add), jinak ho založ (variant_parameter_create, displayName = zobrazit) s hodnotami a valuePriority = poradi. Pak každé variantě nastav parameters [{nameIndex: paramIndex, valueIndex: rawValue}] (rawValue nevymýšlej, nech ho vygenerovat Shoptet).
 - `priznak_stavu` ("nove" / "pouzite"): příznaky karty podle stavu zboží. product_detail → vezmi současné příznaky, odeber custom1 (Nové) i custom2 (Použité), přidej custom1 pro "nove" nebo custom2 pro "pouzite", ostatní příznaky (Akce, Tip, Novinka, Půjčovna i s jejich daty od–do) nech beze změny a celý seznam pošli product_update `flags`. Pole stav zboží (itemConditionGrade) MCP neumí – to zapisuje David v adminu.
+- `fotky` (seznam): pro každou fotku vezmi hotový soubor z `nahled` (= /share/danapo_sklad/fotky/nahled/<soubor>; když chybí, vytvoř ho skriptem fotka.py jako výše). Pak product_images_upload_link a podle jeho zprávy soubor nahraj přes curl; získaný uploadHandle pošli product_images_add (priority = poradi, popis = text bez lomítek). Ověř job_status / job_result. Původní fotky nemaž.
 - Ceny nezapisuj (jdou přes feed aplikace). Pole, které ve změnách chybí nebo je prázdné, NEMĚŇ (nikdy nemaž EAN ani jiné hodnoty).
 Pak product_detail ověř, že je zapsáno. Vrať jen JSON: `{"ok": true, "zapsano": ["nazev", …]}` nebo `{"ok": false, "chyba": "…"}`.

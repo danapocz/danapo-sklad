@@ -1,3 +1,6 @@
+## 0.18.8
+- Claude na kartě umí fotky: na požádání udělá kopii fotky s textem (např. „ILUSTRAČNÍ FOTO / cena za 1 ks“), v návrhu ukáže náhled ke schválení a po schválení ji nahraje na kartu jako další fotku (původní zůstane). Pomocník: nový skript fotka.py + písmo, povolený zápis fotek.
+
 ## 0.18.7
 - Karta: změna „Stav zboží“ nastaví v Shoptetu i příznak – „nové…“ → Nové (custom1), „použité…“ → Použité (custom2); ostatní příznaky zůstanou. Zapisuje pomocník přes Shoptet MCP.
 

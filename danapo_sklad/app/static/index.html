@@ -979,6 +979,7 @@ async function aiNacti(code){
       return h+'</div></details>'; }
     h+=(v.zmeny||[]).length?`<div><b>Co Claude mění:</b><ul style="margin:4px 0 8px 18px">${v.zmeny.map(z=>`<li>${esc(z)}</li>`).join('')}</ul></div>`:'';
     if(v.cena) h+=`<div class="mut">💰 Cena teď ${fmt(v.cena.aktualni)} Kč · návrh <b>${fmt(v.cena.navrh)} Kč</b> · nejlevnější nová v ČR ${v.cena.nova_min?fmt(v.cena.nova_min)+' Kč':'–'} (${esc(v.cena.zdroj||'')}) – cenu změň v adminu</div>`;
+    (window._aiFotky=window._aiFotky||{})[id]=v.fotky||[];
     if((v.kategorie_navrh||[]).length) h+=`<div class="mut">📂 Kategorie návrh: ${esc(v.kategorie_navrh.join(' › '))}</div>`;
     h+=`<table class="tbl" style="margin-top:6px"><tr><th></th><th>Pole</th><th>Teď</th><th>Návrh (můžeš upravit)</th></tr>`+AIPOLE.map(([k,l,t])=>{
       const av=t==='r'?aiR(a[k]):(a[k]??''), nv=t==='r'?aiR(n[k]):(n[k]??''); const zm=String(av)!==String(nv);
@@ -1000,6 +1001,9 @@ async function aiNacti(code){
         <label style="display:block"><input type="checkbox" id="avz_${id}" checked> přepsat na návrh (zapíše se v noci)</label>
         <div class="mut">Související: <input id="avzr_${id}" style="width:100%" value="${esc((v.souvisejici||[]).join(', '))}"></div>
         <div class="mut">Podobné: <input id="avza_${id}" style="width:100%" value="${esc((v.podobne||[]).join(', '))}"></div>`:''}
+      ${(v.fotky||[]).length?`<h4 style="margin:12px 0 4px">Fotky</h4>${v.fotky.map((f,i)=>`<label style="display:flex;gap:10px;align-items:flex-start;margin:6px 0"><input type="checkbox" class="afch_${id}" data-i="${i}" checked>
+          ${f.nahled?`<img src="${esc(f.nahled)}" style="width:160px;border:1px solid var(--line);border-radius:6px;cursor:zoom-in" onclick="event.preventDefault();lb(this.src,'')">`:''}
+          <span>Přidat kopii fotky s textem <b>„${esc(f.text||'')}“</b> jako ${esc(f.poradi||2)}. fotku<br><span class="mut">původní fotka zůstane</span></span></label>`).join('')}`:''}
       ${v.poznamky?`<div class="mut" style="margin-top:6px">Poznámky: ${esc(v.poznamky)}</div>`:''}
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ok" onclick="aiSchvalit('${esc(r.id)}','${id}','${esc(code)}')">✔ Schválit vybrané a zapsat do Shoptetu</button>
       <button class="btn sec" onclick="api('api/ai/zahodit',{id:'${esc(r.id)}'}).then(()=>aiNacti('${esc(code)}'))">Zahodit návrh</button></div></div></details>`;
@@ -1021,6 +1025,8 @@ async function aiSchvalit(rid,id,code){
   const ceny={}; document.querySelectorAll('.acch_'+id+':checked').forEach(c=>{ const el=$('#av_'+id+'_'+c.dataset.i+'_cena'); if(el&&el.value.trim()) ceny[c.dataset.kod]=el.value.trim(); });
   if(Object.keys(ceny).length) z.ceny=ceny;
   if($('#avz_'+id)&&$('#avz_'+id).checked){ const sp=x=>($(x).value||'').split(/[,;\s]+/).map(t=>t.trim()).filter(Boolean); z.vazby={related:sp('#avzr_'+id),alternative:sp('#avza_'+id)}; }
+  const fot=[...document.querySelectorAll('.afch_'+id+':checked')].map(c=>(window._aiFotky&&window._aiFotky[id]||[])[+c.dataset.i]).filter(Boolean);
+  if(fot.length) z.fotky=fot;
   if(!Object.keys(z).length) return msg('Nic není zaškrtnuté.','bad');
   if(!confirm('Zapsat do Shoptetu: '+Object.keys(z).map(k=>k==='varianty'?'varianty ('+vv.length+')':k==='ceny'?'ceny ('+Object.keys(ceny).length+')':k).join(', ')+'?')) return;
   try{ await api('api/ai/schvalit',{id:rid,zmeny:z}); msg('✔ Schváleno – zapisuje se do Shoptetu (cca 1–3 min).'); aiNacti(code);}catch(e){msg(esc(e.message),'bad')}
