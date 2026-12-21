@@ -136,7 +136,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
+for _c in ("avail", "avail_soldout", "loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -268,6 +268,7 @@ def import_csv(raw: bytes):
     c_price, c_vat, c_ext, c_mpn = col("price"), col("percentVat"), col("externalCode"), col("partNumber")
     c_vis, c_vvis, c_guid = col("productVisibility"), col("variantVisibility"), col("guid")
     c_cond, c_short = col("itemConditionGrade"), col("shortDescription")
+    c_av, c_avs = col("availabilityInStock", "availability"), col("availabilityOutOfStock", "availabilitySoldOut")
     c_desc = col("description")
     c_imgs = [c for c in cols if re.match(r"^image\d*$", c)]
     c_rel = sorted([c for c in cols if re.match(r"^relatedProduct\d*$", c)], key=lambda c: int(c[14:] or 1))
@@ -326,6 +327,8 @@ def import_csv(raw: bytes):
                     visible=((r.get(c_vvis) or r.get(c_vis) or "").strip() if (c_vis or c_vvis) else None),
                     guid=(r.get(c_guid) or "").strip() if c_guid else None,
                     condition=(r.get(c_cond) or "").strip() if c_cond else None,
+                    avail=(r.get(c_av) or "").strip() or None if c_av else None,
+                    avail_soldout=(r.get(c_avs) or "").strip() or None if c_avs else None,
                     short_desc=(r.get(c_short) or "").strip() if c_short else None,
                     description=(r.get(c_desc) or "").strip() if c_desc else None,
                     images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
@@ -976,7 +979,7 @@ class H(BaseHTTPRequestHandler):
                         cats.update(json.loads(c))
                     except Exception:
                         pass
-                return self.send({"kategorie": sorted(cats), "stavy": STAVY_ZBOZI,
+                return self.send({"kategorie": sorted(cats), "stavy": STAVY_ZBOZI, "dostupnosti": list(DOSTUPNOSTI),
                                   "vyrobci": [r["brand"] for r in q("SELECT DISTINCT brand FROM products WHERE brand<>'' ORDER BY brand")]})
             if path.startswith("/api/foto/"):
                 parts = path.split("/")
@@ -1473,7 +1476,7 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Zboží nenalezeno")
                 povolene = {"description": "description", "name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
                             "brand": "brand", "condition": "condition", "short_desc": "short_desc", "variant": "variant",
-                            "w": "w", "h": "h", "d": "d", "weight": "weight"}
+                            "w": "w", "h": "h", "d": "d", "weight": "weight", "avail": "avail", "avail_soldout": "avail_soldout"}
                 zmeny = {}
                 for k, v in (d.get("pole") or {}).items():
                     if k not in povolene:
@@ -1503,6 +1506,11 @@ class H(BaseHTTPRequestHandler):
                 for k in UPRAVA_NA_ZAPIS:
                     if k in zmeny and zmeny[k] not in (None, ""):
                         zmeny.pop(k)
+                if zmeny.get("avail") in DOSTUPNOSTI or zmeny.get("avail_soldout") in DOSTUPNOSTI:
+                    pp = product_row(code) or {}
+                    auto["dostupnost"] = {"skladem": DOSTUPNOSTI.get(pp.get("avail") or ""), "vyprodano": DOSTUPNOSTI.get(pp.get("avail_soldout") or ""),
+                                          "kody": [x["code"] for x in (q("SELECT code FROM products WHERE pair_code=? AND pair_code<>''", (pp.get("pair_code") or "",)) or [{"code": code}])]}
+                    zmeny.pop("avail", None); zmeny.pop("avail_soldout", None)
                 if zmeny.get("condition"):   # stav zboží → příznak Nové (custom1) / Použité (custom2)
                     st_ = str(zmeny["condition"]).lower()
                     auto["priznak_stavu"] = "nove" if st_.startswith("nov") else "pouzite" if st_.startswith("pou") else None
@@ -1548,6 +1556,7 @@ class H(BaseHTTPRequestHandler):
                         num(g("weight")), ts))
                     if f_.get("popis_html"):
                         ex("UPDATE products SET description=? WHERE code=?", (f_["popis_html"], code))
+                    ex("UPDATE products SET avail=?, avail_soldout=? WHERE code=?", (f_.get("avail") or "Skladem", f_.get("avail_soldout") or "Vyprodáno", code))
                 f_["kody"] = kody
                 f_["kod"] = base
                 hid = log(user, "nova_karta", base, 0, "", "", f_["name"])
@@ -1914,6 +1923,7 @@ SHARE = "/share/danapo_sklad" if os.path.isdir("/share") else os.path.join(DATA_
 for _d in ("pozadavky", "vysledky", "fotky", "hotovo"):
     os.makedirs(os.path.join(SHARE, _d), exist_ok=True)
 PRVNI_KOD = 100001
+DOSTUPNOSTI = {"Skladem": -1, "Vyprodáno": -2, "Momentálně nedostupné": -3, "Objednáno": -4, "Na dotaz": -5}   # ids ze Shoptetu
 STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
 
 

@@ -564,9 +564,9 @@ async karta(arg){
   setTitle(novy?'Nový produkt':'Karta '+code);
   const meta=window._meta||(window._meta=await api('api/kategorie'));
   let p;
-  if(novy){ window._F=window._F||{varianty:[],categories:[],condition:meta.stavy[0],vat:0,tmp_id:'tmp'+Date.now()}; p=window._F; }
+  if(novy){ window._F=window._F||{varianty:[],categories:[],condition:meta.stavy[0],avail:'Skladem',avail_soldout:'Vyprodáno',vat:0,tmp_id:'tmp'+Date.now()}; p=window._F; }
   else { p=await api('api/karta?code='+encodeURIComponent(code)); window._F=null; }
-  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight};
+  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight,avail:p.avail,avail_soldout:p.avail_soldout};
   window._E=F; const nav=(window._navrh||{});
   const inl=!novy, zv=(k)=>((window._ZM||{})[code]||{})[k];
   const fld=(lab,key,opt={})=>{ const v=zv(key)!==undefined?zv(key):F[key]; const nv=nav[key]?' navrh':''; const ch=zv(key)!==undefined?' chg':'';
@@ -605,7 +605,7 @@ async karta(arg){
          <span class="fposun">${nove.indexOf(x.f)>0?`<b title="Posunout doleva" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',-1)">◀</b><b title="Dát jako hlavní" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',0)">★</b>`:'<i class="mut" style="font-size:10px;font-style:normal">hlavní</i>'}${nove.indexOf(x.f)<nove.length-1?`<b title="Posunout doprava" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',1)">▶</b>`:''}</span>`:''}</span>`).join('')}</div>`:''}`:(lzeFoto?`<label class="th big none" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px" title="Přidat fotky">📷<span style="font-size:13px">Přidat fotky</span>${fotoInp}</label>`:'<span class="th big none">📷</span>')}</div>
      <div style="min-width:0">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
        ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
-       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
+       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${fld('Dostupnost (skladem)','avail',{sel:(F.avail?[]:['']).concat(meta.dostupnosti||[])})}${fld('Dostupnost při vyprodání','avail_soldout',{sel:(F.avail_soldout?[]:['']).concat(meta.dostupnosti||[])})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${!novy?`<div style="margin-top:8px"><button class="btn small sec" onclick="go('ukolNovy',{karta:'${esc(code)}'})">➕ Úkol k této kartě</button> <span id="kukoly"></span></div>`:''}
        ${lzeFoto?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block;cursor:pointer">📷 Přidat fotky${fotoInp}</label></div>`:''}</div></div></div>`;

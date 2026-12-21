@@ -1,3 +1,7 @@
+## 0.19.8
+- Karta: Dostupnost (skladem) a Dostupnost při vyprodání (Skladem / Vyprodáno / Momentálně nedostupné / Objednáno / Na dotaz). Nová karta má výchozí Skladem / Vyprodáno. Změnu zapíše pomocník do všech variant karty.
+- Pokud export obsahuje sloupce dostupnosti, aplikace je načte.
+
 ## 0.19.7
 - Oprava související/podobné: karty s variantami (např. 62878) nemají v Shoptetu vlastní kód, import je přeskakoval. Teď se posílá kód první varianty (62878/1); ověření porovnává podle karet.
 
