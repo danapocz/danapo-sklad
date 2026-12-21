@@ -1,3 +1,6 @@
+## 0.18.6
+- Oprava chyby „unsupported operand type(s) for -: str and float“ při Nahrát teď (čísla z dat se převádějí bezpečně).
+
 ## 0.18.5
 - Rychlost: načítání exportu (XLSX s popisy) už neblokuje aplikaci – databáze se zamyká jen po dávkách; nikdy dvě načítání najednou, automaticky nejvýš 1× za 10 min (ruční vždy). Do protokolu se píše, jak dlouho stažení a načtení trvalo.
 

@@ -818,7 +818,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.18.5"
+    server_version = "SkladDANAPO/0.18.6"
 
     def log_message(self, fmt, *args):
         pass
@@ -2109,6 +2109,14 @@ def dalsi_slot(od=None):
     return None
 
 
+def _f(x):
+    """Číslo i z textu („1“, „1,0“, None) – data z exportu/aplikace nemusí mít číselný typ."""
+    try:
+        return float(str(x).replace(",", ".").strip()) if x not in (None, "") else 0.0
+    except ValueError:
+        return 0.0
+
+
 def prodano_od(code, ts):
     """Kolik kusů daného kódu přišlo v objednávkách od času ts (Shoptet je už odečetl)."""
     n = 0.0
@@ -2117,7 +2125,7 @@ def prodano_od(code, ts):
             continue
         for it in json.loads(o["items"] or "[]"):
             if it.get("kod") == code:
-                n += it.get("ks") or 0
+                n += _f(it.get("ks"))
     return n
 
 
@@ -2143,9 +2151,9 @@ def feed_stav():
         if prodano_od(code, hranice) > 0:
             odlozene[code] = "čerstvá objednávka – pojede příště"
             continue
-        amt = {s: (p.get(a) or 0) for s, a, _ in SKLADY}
+        amt = {s: _f(p.get(a)) for s, a, _ in SKLADY}
         loc = {s: bez_kontroly(p.get(l) or "") for s, _, l in SKLADY}
-        zaklad = {"amt": dict(amt), "loc": dict(loc), "cena": p.get("price")}
+        zaklad = {"amt": dict(amt), "loc": dict(loc), "cena": _f(p.get("price"))}
         ubylo, nastaveno = set(), set()
         cena = None
         for r in rr:
@@ -2155,7 +2163,7 @@ def feed_stav():
                 except Exception:
                     pass
                 continue
-            qty = r["qty"] or 0
+            qty = _f(r["qty"])
             if r["from_stock"] in amt and qty:
                 amt[r["from_stock"]] -= qty
                 ubylo.add(r["from_stock"])
@@ -2330,15 +2338,15 @@ def feed_overit(vse=False):
             p = product_row(it["code"]) or {}
             ok_loc = all(_stejne(bez_kontroly(p.get(l) or ""), bez_kontroly(it["loc"][s])) for s, _, l in SKLADY)
             prod = prodano_od(it["code"], f["ts"])   # prodej Shoptet odečítá z Pozice 1
-            ok_amt = all(abs((p.get(a) or 0) - (it["amt"][s] - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY)
-            ok_cena = it.get("cena") is None or abs((p.get("price") or 0) - it["cena"]) < 0.01
+            ok_amt = all(abs(_f(p.get(a)) - (_f(it["amt"][s]) - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY)
+            ok_cena = it.get("cena") is None or abs(_f(p.get("price")) - _f(it["cena"])) < 0.01
             if ok_loc and ok_amt and ok_cena:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
             elif vse:
                 continue   # ještě nezapsáno – pošle se znovu
             elif it.get("zaklad") and all(_stejne(bez_kontroly(p.get(l) or ""), it["zaklad"]["loc"][s]) for s, _, l in SKLADY) \
-                    and all(abs((p.get(a) or 0) - (it["zaklad"]["amt"][s] - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY):
+                    and all(abs(_f(p.get(a)) - (_f(it["zaklad"]["amt"][s]) - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY):
                 # Shoptet nic nezměnil (soubor si nestáhl) → poslat znovu v dalším přenosu, žádná chyba
                 for i in it["ids"]:
                     ex("UPDATE pending SET feed_id=NULL WHERE id=? AND done=0", (i,))
