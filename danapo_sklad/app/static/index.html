@@ -574,9 +574,9 @@ async karta(arg){
   setTitle(novy?'Nový produkt':'Karta '+code);
   const meta=window._meta||(window._meta=await api('api/kategorie'));
   let p;
-  if(novy){ window._F=window._F||{varianty:[],categories:[],condition:meta.stavy[0],avail:'Skladem',avail_soldout:'Vyprodáno',vat:0,tmp_id:'tmp'+Date.now()}; p=window._F; }
+  if(novy){ window._F=window._F||{varianty:[],categories:[],condition:meta.stavy[0],warranty:'1 rok',avail:'Skladem',avail_soldout:'Vyprodáno',vat:0,tmp_id:'tmp'+Date.now()}; p=window._F; }
   else { p=await api('api/karta?code='+encodeURIComponent(code)); window._F=null; }
-  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight,avail:p.avail,avail_soldout:p.avail_soldout};
+  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight,avail:p.avail,avail_soldout:p.avail_soldout,warranty:p.warranty,purchase_price:p.purchase_price};
   window._E=F; const nav=(window._navrh||{});
   const inl=!novy, zv=(k)=>((window._ZM||{})[code]||{})[k];
   const fld=(lab,key,opt={})=>{ const v=zv(key)!==undefined?zv(key):F[key]; const nv=nav[key]?' navrh':''; const ch=zv(key)!==undefined?' chg':'';
@@ -616,7 +616,8 @@ async karta(arg){
          <span class="fposun">${nove.indexOf(x.f)>0?`<b title="Posunout doleva" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',-1)">◀</b><b title="Dát jako hlavní" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',0)">★</b>`:'<i class="mut" style="font-size:10px;font-style:normal">hlavní</i>'}${nove.indexOf(x.f)<nove.length-1?`<b title="Posunout doprava" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',1)">▶</b>`:''}</span>`:''}</span>`).join('')}</div>`:''}`:(lzeFoto?`<label class="th big none" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px" title="Přidat fotky">📷<span style="font-size:13px">Přidat fotky</span>${fotoInp}</label>`:'<span class="th big none">📷</span>')}</div>
      <div style="min-width:0">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
        ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
-       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${fld('Dostupnost (skladem)','avail',{sel:(F.avail?[]:['']).concat(meta.dostupnosti||[])})}${fld('Dostupnost při vyprodání','avail_soldout',{sel:(F.avail_soldout?[]:['']).concat(meta.dostupnosti||[])})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
+       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${fld('Dostupnost (skladem)','avail',{sel:(F.avail?[]:['']).concat(meta.dostupnosti||[])})}${fld('Dostupnost při vyprodání','avail_soldout',{sel:(F.avail_soldout?[]:['']).concat(meta.dostupnosti||[])})}${!novy?(()=>{ const V=meta.viditelnost||{}; const cur=zv('visible')??({'1':'visible','0':'hidden'}[String(p.visible)]||p.visible||'');
+          return `<div class="f"><label>Viditelnost</label><select class="inl${zv('visible')!==undefined?' chg':''}" onchange="zm('${esc(code)}','visible',this.value,this)">${cur&&V[cur]?'':'<option value="">–</option>'}${Object.entries(V).map(([k,t])=>`<option value="${k}" ${k===cur?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`; })():''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${!novy?`<div style="margin-top:8px"><button class="btn small sec" onclick="go('ukolNovy',{karta:'${esc(code)}'})">➕ Úkol k této kartě</button> <button class="btn small sec" onclick="window._RN=null;go('rezervaceNova',{code:'${esc(code)}'})">🛒 Rezervovat pro zákazníka</button> <span id="kukoly"></span></div>`:''}
        ${lzeFoto?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block;cursor:pointer">📷 Přidat fotky${fotoInp}</label></div>`:''}</div></div></div>`;
@@ -624,6 +625,7 @@ async karta(arg){
   h+=`<div class="sec2"><h3>Identifikace</h3><div class="fgrid">${fld('Výrobce','brand',{list:'dl_vyr'})}${fld('Typové označení (kód značky)','ext_code')}${fld('MPN (číslo dílu)','mpn')}${fld('EAN','ean')}</div></div>`;
   // --- cena
   h+=`<div class="sec2"><h3>Cena</h3><div class="fgrid">${fld('Prodejní cena (Kč, končí 9)','price',{num:1,fmt:v=>v!=null?fmt(v)+' Kč':'–'})}${fld('DPH %','vat',{sel:edit?['0','21']:null,fmt:v=>v!=null?fmt(v)+' %':'–'})}
+     ${fld('Nákupní cena (Kč)','purchase_price',{num:1,fmt:v=>v!=null?fmt(v)+' Kč':'–'})}${fld('Záruka','warranty',{list:'dl_zar'})}
      ${nav._cena_nova?`<div class="f"><label>Nejlevnější nová cena v ČR</label><div class="v">${esc(nav._cena_nova)}</div></div>`:''}</div></div>`;
   // --- kategorie
   const cats=novy?(F.categories||[]):(p.categories||[]);
@@ -707,7 +709,7 @@ async karta(arg){
   // --- tlačítka
   if(novy) h+=`<div class="grid" style="margin-top:14px"><button class="btn sec" onclick="if(confirm('Zahodit rozpracovanou kartu?')){window._F=null;window._navrh=null;window._fotkyNove=[];window._dohledId=null;go('hledat')}">Zahodit</button><button class="btn ok" onclick="ulozNovy()">✔ Uložit novou kartu</button></div>`;
   else if(edit) h+=`<div class="grid" style="margin-top:14px"><button class="btn sec" onclick="window._editKarta=null;go('karta','${esc(code)}')">Zrušit</button><button class="btn ok" onclick="ulozUpravu('${esc(code)}')">✔ Uložit změny</button></div>`;
-  h+=`</div><datalist id="dl_cat">${meta.kategorie.map(c=>`<option value="${esc(c)}">`).join('')}</datalist><datalist id="dl_vyr">${meta.vyrobci.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
+  h+=`</div><datalist id="dl_cat">${meta.kategorie.map(c=>`<option value="${esc(c)}">`).join('')}</datalist><datalist id="dl_zar"><option value="1 rok"><option value="2 roky"><option value="3 roky"><option value="6 měsíců"><option value="bez záruky"></datalist><datalist id="dl_vyr">${meta.vyrobci.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
   $('#view').innerHTML=h;
   if(!novy&&code) api('api/rezervace/kod?code='+encodeURIComponent(code)).then(l=>{ const e=$('#kukoly'); if(e&&l.length) e.insertAdjacentHTML('afterend',`<div class="msg warn" style="margin-top:6px">🛒 Rezervace: ${l.map(x=>`<a href="#" onclick="event.preventDefault();go('rezervaceDetail',${x.id})">${esc(x.zakaznik)} – ${esc(x.product)} ${fmt(x.ks)} ks (${x.stav==='ceka'?'čeká na zboží':'rezervováno'})</a>`).join(', ')}</div>`); }).catch(()=>{});
   if(!novy&&code) api('api/ukoly/karta?code='+encodeURIComponent(code)).then(l=>{ const e=$('#kukoly'); if(e&&l.length) e.innerHTML='Otevřené úkoly: '+l.map(u=>`<a href="#" onclick="event.preventDefault();go('ukol',${u.id})">#${u.id} ${esc(u.nazev)}</a>`).join(', '); }).catch(()=>{});
@@ -718,16 +720,17 @@ async karta(arg){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const [rows,fd,pom]=await Promise.all([api('api/pending'),api('api/feed'),api('api/pomocnik/fronta').catch(()=>[])]);
-  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet'];
+  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet','zaruka','nakupni'];
   const sk=r=>DEN.includes(r.kind||'presun')?'den':r.kind==='vazby'?'noc':'rucne';
   const tab=window._shTab||'den'; const pocet={den:rows.filter(r=>sk(r)==='den').length,noc:rows.filter(r=>sk(r)==='noc').length,pom:pom.length,rucne:rows.filter(r=>sk(r)==='rucne').length};
-  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty'}[r.kind||'presun']||r.kind);
+  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',zaruka:'Záruka',nakupni:'Nákupní cena',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
     if(r.kind==='nova_karta'){const d=JSON.parse(r.data||'{}');return `<b>${esc(d.name||'')}</b> · kódy ${esc((d.kody||[]).join(', '))} · ${d.price?fmt(d.price)+' Kč':'cena?'}`;}
     if(r.kind==='uprava'){return esc(Object.entries(JSON.parse(r.data||'{}')).map(([k,v])=>k+': '+v).join(' · '));}
     if(r.kind==='vazby'){const d=JSON.parse(r.data||'{}');return `související: ${esc((d.related||[]).join(', ')||'–')} · podobné: ${esc((d.alternative||[]).join(', ')||'–')} <span class="mut">(úplný import v noci)</span>`;}
     if(r.kind==='cena'){const d=JSON.parse(r.data||'{}');return `nová cena <b>${fmt(d.cena)} Kč</b> ${d.zdroj?'('+esc(d.zdroj)+')':''}`;}
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
+    if(r.kind==='zaruka'||r.kind==='nakupni'){const d=JSON.parse(r.data||'{}');return r.kind==='zaruka'?`záruka <b>${esc(d.hodnota)}</b>`:`nákupní cena <b>${fmt(d.hodnota)} Kč</b>`;}
     if(r.kind==='rezervace') return `−${fmt(r.qty)} ks ze skladu ${esc(r.from_stock)}${r.src_box?` <span class="mut">(vzato z ${esc(r.src_box)})</span>`:''}`;
     if(r.kind==='rezervace_zpet') return `+${fmt(r.qty)} ks zpět do skladu ${esc(r.to_stock)}${r.dst_box?` <span class="mut">(na ${esc(r.dst_box)})</span>`:''}`;
     return `${fmt(r.qty)} ks · ${esc(r.from_stock)} → ${esc(r.to_stock)}: <span class="code">${esc(r.location||'(bez pozice)')}</span>`; };

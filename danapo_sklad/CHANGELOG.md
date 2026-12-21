@@ -1,3 +1,8 @@
+## 0.20.8
+- Karta: Záruka (nabídka 1 rok / 2 roky / 3 roky / 6 měsíců / bez záruky, nová karta 1 rok) a Nákupní cena – zapisují se automatickým přenosem přes den (v importu „Sklad aplikace“ musí být zaškrtnuté Záruka a Nákupní cena).
+- Viditelnost jde měnit (Viditelný / Skrytý / Viditelný, nelze koupit / Jen přes odkaz / Jen na pokladně) – zapisuje pomocník.
+- Když export obsahuje sloupce warranty a purchasePrice, aplikace je načte a zápis ověří.
+
 ## 0.20.7
 - „K zápisu do Shoptetu“ rozdělené na karty podle toho, kdy a jak se co zapíše: ☀ Přes den (xx:24), 🌙 V noci (úplný import ~3:00), 🤖 Pomocník (do pár minut, i chyby), ✋ Ručně v adminu. U každé karty krátké vysvětlení.
 

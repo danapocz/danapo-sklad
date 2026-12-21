@@ -137,7 +137,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("avail", "avail_soldout", "loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
+for _c in ("warranty", "purchase_price", "avail", "avail_soldout", "loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -242,6 +242,7 @@ def import_csv(raw: bytes):
     c_vis, c_vvis, c_guid = col("productVisibility"), col("variantVisibility"), col("guid")
     c_cond, c_short = col("itemConditionGrade"), col("shortDescription")
     c_av, c_avs = col("availabilityInStock", "availability"), col("availabilityOutOfStock", "availabilitySoldOut")
+    c_war, c_pp = col("warranty"), col("purchasePrice", "purchase_price")
     c_desc = col("description")
     c_imgs = [c for c in cols if re.match(r"^image\d*$", c)]
     c_rel = sorted([c for c in cols if re.match(r"^relatedProduct\d*$", c)], key=lambda c: int(c[14:] or 1))
@@ -302,6 +303,8 @@ def import_csv(raw: bytes):
                     condition=(r.get(c_cond) or "").strip() if c_cond else None,
                     avail=(r.get(c_av) or "").strip() or None if c_av else None,
                     avail_soldout=(r.get(c_avs) or "").strip() or None if c_avs else None,
+                    warranty=(r.get(c_war) or "").strip() or None if c_war else None,
+                    purchase_price=_num(r.get(c_pp)) if c_pp else None,
                     short_desc=(r.get(c_short) or "").strip() if c_short else None,
                     description=(r.get(c_desc) or "").strip() if c_desc else None,
                     images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
@@ -975,7 +978,7 @@ class H(BaseHTTPRequestHandler):
                         cats.update(json.loads(c))
                     except Exception:
                         pass
-                return self.send({"kategorie": sorted(cats), "stavy": STAVY_ZBOZI, "dostupnosti": list(DOSTUPNOSTI),
+                return self.send({"kategorie": sorted(cats), "stavy": STAVY_ZBOZI, "dostupnosti": list(DOSTUPNOSTI), "viditelnost": VIDITELNOST,
                                   "vyrobci": [r["brand"] for r in q("SELECT DISTINCT brand FROM products WHERE brand<>'' ORDER BY brand")]})
             if path.startswith("/api/foto/"):
                 parts = path.split("/")
@@ -1476,12 +1479,13 @@ class H(BaseHTTPRequestHandler):
                     return self.err("Zboží nenalezeno")
                 povolene = {"description": "description", "name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
                             "brand": "brand", "condition": "condition", "short_desc": "short_desc", "variant": "variant",
-                            "w": "w", "h": "h", "d": "d", "weight": "weight", "avail": "avail", "avail_soldout": "avail_soldout"}
+                            "w": "w", "h": "h", "d": "d", "weight": "weight", "avail": "avail", "avail_soldout": "avail_soldout",
+                            "warranty": "warranty", "purchase_price": "purchase_price", "visible": "visible"}
                 zmeny = {}
                 for k, v in (d.get("pole") or {}).items():
                     if k not in povolene:
                         continue
-                    if k in ("price", "vat", "w", "h", "d", "weight"):
+                    if k in ("price", "vat", "w", "h", "d", "weight", "purchase_price"):
                         v = None if v in ("", None) else float(str(v).replace(",", ".").replace(" ", ""))
                     if v != p.get(k):
                         zmeny[k] = v
@@ -1506,6 +1510,13 @@ class H(BaseHTTPRequestHandler):
                 for k in UPRAVA_NA_ZAPIS:
                     if k in zmeny and zmeny[k] not in (None, ""):
                         zmeny.pop(k)
+                if zmeny.get("visible") in VIDITELNOST:
+                    auto["viditelnost"] = zmeny.pop("visible")
+                for k_, druh_ in (("warranty", "zaruka"), ("purchase_price", "nakupni")):
+                    if k_ in zmeny and zmeny[k_] not in (None, "") and p.get("guid"):
+                        ex(f"DELETE FROM pending WHERE done=0 AND kind='{druh_}' AND product=? AND feed_id IS NULL", (code,))
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+                           (now(), user, code, 0, "", "", None, druh_, json.dumps({"hodnota": zmeny.pop(k_)}, ensure_ascii=False)))
                 if zmeny.get("avail") in DOSTUPNOSTI or zmeny.get("avail_soldout") in DOSTUPNOSTI:
                     pp = product_row(code) or {}
                     auto["dostupnost"] = {"skladem": DOSTUPNOSTI.get(pp.get("avail") or ""), "vyprodano": DOSTUPNOSTI.get(pp.get("avail_soldout") or ""),
@@ -1557,6 +1568,13 @@ class H(BaseHTTPRequestHandler):
                     if f_.get("popis_html"):
                         ex("UPDATE products SET description=? WHERE code=?", (f_["popis_html"], code))
                     ex("UPDATE products SET avail=?, avail_soldout=? WHERE code=?", (f_.get("avail") or "Skladem", f_.get("avail_soldout") or "Vyprodáno", code))
+                    ex("UPDATE products SET warranty=?, purchase_price=? WHERE code=?",
+                       ((f_.get("warranty") or "").strip() or None, num(g("purchase_price")), code))
+                    for k_, druh_ in (("warranty", "zaruka"), ("purchase_price", "nakupni")):
+                        hv = g(k_)
+                        if hv not in (None, ""):
+                            ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+                               (ts, user, code, 0, "", "", None, druh_, json.dumps({"hodnota": num(hv) if druh_ == "nakupni" else str(hv).strip()}, ensure_ascii=False)))
                 f_["kody"] = kody
                 f_["kod"] = base
                 hid = log(user, "nova_karta", base, 0, "", "", f_["name"])
@@ -1920,6 +1938,7 @@ SHARE = "/share/danapo_sklad" if os.path.isdir("/share") else os.path.join(DATA_
 for _d in ("pozadavky", "vysledky", "fotky", "hotovo"):
     os.makedirs(os.path.join(SHARE, _d), exist_ok=True)
 PRVNI_KOD = 100001
+VIDITELNOST = {"visible": "Viditelný", "hidden": "Skrytý", "blocked": "Viditelný, nelze koupit", "detailOnly": "Jen přes odkaz", "cashDeskOnly": "Jen na pokladně"}
 DOSTUPNOSTI = {"Skladem": -1, "Vyprodáno": -2, "Momentálně nedostupné": -3, "Objednáno": -4, "Na dotaz": -5}   # ids ze Shoptetu
 STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
 
@@ -2278,7 +2297,7 @@ def popis_mista(code):
 # ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
-FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet")
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet", "zaruka", "nakupni")
 FEED_CASY = "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
@@ -2378,10 +2397,20 @@ def feed_stav():
         zaklad = {"amt": dict(amt), "loc": dict(loc), "cena": _f(p.get("price"))}
         ubylo, nastaveno = set(), set()
         cena = None
+        zaruka = nakupni = None
         for r in rr:
             if r["kind"] == "cena":
                 try:
                     cena = float(json.loads(r["data"] or "{}").get("cena"))
+                except Exception:
+                    pass
+                continue
+            if r["kind"] == "zaruka":
+                zaruka = str(json.loads(r["data"] or "{}").get("hodnota") or "").strip() or None
+                continue
+            if r["kind"] == "nakupni":
+                try:
+                    nakupni = float(json.loads(r["data"] or "{}").get("hodnota"))
                 except Exception:
                     pass
                 continue
@@ -2402,7 +2431,8 @@ def feed_stav():
         loc_out = {s: (loc_shoptet(code, v) if s in (SKLAD_P1, SKLAD_NEZARAZENE) and (v or s == SKLAD_P1) else v)
                    for s, v in loc.items()}
         polozky.append({"code": code, "name": p.get("name") or "", "pair": p.get("pair_code") or "",
-                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena, "zaklad": zaklad})
+                        "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena, "zaklad": zaklad,
+                        "zaruka": zaruka, "nakupni": nakupni})
     return polozky, odlozene
 
 
@@ -2418,6 +2448,8 @@ def feed_xml(polozky):
         w = "".join(f"<WAREHOUSE><NAME>{e(s)}</NAME><VALUE>{_n(it['amt'][s])}</VALUE><LOCATION>{e(it['loc'][s])}</LOCATION></WAREHOUSE>"
                     for s, _, _ in SKLADY)
         cena = f"<PRICE_VAT>{_n(it['cena'])}</PRICE_VAT>" if it.get("cena") is not None else ""
+        if it.get("nakupni") is not None:
+            cena += f"<PURCHASE_PRICE>{_n(it['nakupni'])}</PURCHASE_PRICE>"
         return f"{cena}<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
 
     # čas v souboru: Shoptet přeskočí import, když se obsah nezměnil – stejné změny poslané znovu by jinak nezapsal
@@ -2428,10 +2460,13 @@ def feed_xml(polozky):
     for k, its in skup.items():
         if k.startswith("#"):
             it = its[0]
-            out.append(f"<SHOPITEM id=\"{e(it['code'])}\"><NAME>{e(it['name'])}</NAME><CODE>{e(it['code'])}</CODE>{stock(it)}</SHOPITEM>")
+            zr = f"<WARRANTY>{e(it['zaruka'])}</WARRANTY>" if it.get("zaruka") else ""
+            out.append(f"<SHOPITEM id=\"{e(it['code'])}\"><NAME>{e(it['name'])}</NAME>{zr}<CODE>{e(it['code'])}</CODE>{stock(it)}</SHOPITEM>")
         else:
             v = "".join(f"<VARIANT><CODE>{e(it['code'])}</CODE>{stock(it)}</VARIANT>" for it in its)
-            out.append(f"<SHOPITEM id=\"{e(k)}\"><NAME>{e(its[0]['name'])}</NAME><VARIANTS>{v}</VARIANTS></SHOPITEM>")
+            zv = next((x["zaruka"] for x in its if x.get("zaruka")), None)
+            zr = f"<WARRANTY>{e(zv)}</WARRANTY>" if zv else ""
+            out.append(f"<SHOPITEM id=\"{e(k)}\"><NAME>{e(its[0]['name'])}</NAME>{zr}<VARIANTS>{v}</VARIANTS></SHOPITEM>")
     out.append("</SHOP>")
     return "\n".join(out)
 
@@ -2578,6 +2613,9 @@ def feed_overit(vse=False):
             prod = prodano_od(it["code"], f["ts"])   # prodej Shoptet odečítá z Pozice 1
             ok_amt = all(abs(_f(p.get(a)) - (_f(it["amt"][s]) - (prod if s == SKLAD_P1 else 0))) < 0.01 for s, a, _ in SKLADY)
             ok_cena = it.get("cena") is None or abs(_f(p.get("price")) - _f(it["cena"])) < 0.01
+            # záruku a nákupní cenu jde ověřit jen, když je export posílá (jinak se bere jako zapsané)
+            ok_cena = ok_cena and (not it.get("zaruka") or p.get("warranty") in (None, "") or p.get("warranty") == it["zaruka"]) \
+                and (it.get("nakupni") is None or p.get("purchase_price") is None or abs(_f(p.get("purchase_price")) - _f(it["nakupni"])) < 0.01)
             if ok_loc and ok_amt and ok_cena:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
