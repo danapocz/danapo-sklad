@@ -2297,7 +2297,7 @@ def popis_mista(code):
 # ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
-FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet", "zaruka", "nakupni")
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet", "nakupni")
 FEED_CASY = "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
@@ -2500,13 +2500,32 @@ VAZBY_SOUBOR = "sklad_vazby.xml"
 def vazby_stav():
     """Čekající změny souvisejících a podobných produktů (pro úplný import 1× denně)."""
     out = {}
-    for r in q("SELECT * FROM pending WHERE done=0 AND kind='vazby' ORDER BY id"):
+    for r in q("SELECT * FROM pending WHERE done=0 AND kind IN ('vazby','zaruka') ORDER BY id"):
         p = product_row(r["product"])
         if not p or not p.get("guid"):
             continue
         key = p.get("pair_code") or ("#" + p["code"])
-        out[key] = {"p": p, "data": json.loads(r["data"] or "{}"), "ids": out.get(key, {}).get("ids", []) + [r["id"]]}
+        it = out.setdefault(key, {"p": p, "data": {}, "ids": [], "ts": r["ts"]})
+        dta = json.loads(r["data"] or "{}")
+        if r["kind"] == "zaruka":
+            it["data"]["zaruka"] = str(dta.get("hodnota") or "").strip()
+        else:
+            it["data"].update({k: v for k, v in dta.items() if k in ("related", "alternative")})
+        it["ids"].append(r["id"])
+        it["ts"] = min(it["ts"], r["ts"])
     return out
+
+
+def vazby_aktualni(p, k):
+    """Současné vazby karty podle exportu (hlavní karta nebo kterákoli varianta)."""
+    for v in [p] + q("SELECT * FROM products WHERE pair_code=? AND pair_code<>''", (p.get("pair_code") or "",)):
+        try:
+            x = json.loads((v or {}).get(k) or "[]")
+        except Exception:
+            x = []
+        if x:
+            return x
+    return []
 
 
 def vazby_xml():
@@ -2522,14 +2541,16 @@ def vazby_xml():
                   "data": {"related": json.loads(r["related"] or "[]"), "alternative": json.loads(r.get("alternative") or "[]")}}}
     for key, it in st.items():
         p, dta = it["p"], it["data"]
-        rel = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in dta.get("related", []))
-        alt = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in dta.get("alternative", []))
+        # karta jen se změnou záruky: vazby se pošlou tak, jak jsou (úplný import je jinak nesmí změnit)
+        rel = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in (dta["related"] if "related" in dta else vazby_aktualni(p, "related")))
+        alt = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in (dta["alternative"] if "alternative" in dta else vazby_aktualni(p, "alternative")))
+        zr = f"<WARRANTY>{e(dta['zaruka'])}</WARRANTY>" if dta.get("zaruka") else ""
         if key.startswith("#"):
             kod = f"<CODE>{e(p['code'])}</CODE>"
         else:
             kody = [x["code"] for x in q("SELECT code FROM products WHERE pair_code=? ORDER BY code", (p["pair_code"],))]
             kod = "<VARIANTS>" + "".join(f"<VARIANT><CODE>{e(c)}</CODE></VARIANT>" for c in kody) + "</VARIANTS>"
-        o.append(f'<SHOPITEM id="{e(key.lstrip("#"))}"><NAME>{e(p.get("name") or "")}</NAME>'
+        o.append(f'<SHOPITEM id="{e(key.lstrip("#"))}"><NAME>{e(p.get("name") or "")}</NAME>' + zr
                  + (f"<RELATED_PRODUCTS>{rel}</RELATED_PRODUCTS>" if rel else "")
                  + (f"<ALTERNATIVE_PRODUCTS>{alt}</ALTERNATIVE_PRODUCTS>" if alt else "") + f"{kod}</SHOPITEM>")
     o.append("</SHOP>")
@@ -2564,8 +2585,17 @@ def vazby_overit():
                 if x:
                     return x
             return []
-        if all(sorted({kod_karty(x) for x in mam(k)}) == sorted({kod_karty(x) for x in it["data"].get(k, [])})
-               for k in ("related", "alternative")):
+        ok_vaz = all(sorted({kod_karty(x) for x in mam(k)}) == sorted({kod_karty(x) for x in it["data"][k]})
+                     for k in ("related", "alternative") if k in it["data"])
+        z_ = it["data"].get("zaruka")
+        if z_:
+            w_ = next((v.get("warranty") for v in sour if v and v.get("warranty")), None)
+            if w_ is not None:
+                ok_vaz = ok_vaz and w_ == z_
+            else:   # export záruku neposílá – bere se jako zapsaná po noci, kdy proběhl úplný import
+                noc = datetime.now().replace(hour=4, minute=0, second=0).strftime("%Y-%m-%d %H:%M:%S")
+                ok_vaz = ok_vaz and datetime.now().hour >= 4 and it["ts"] < noc[:10] + " 03:00:00"
+        if ok_vaz:
             for i in it["ids"]:
                 ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), i))
 

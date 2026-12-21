@@ -720,8 +720,8 @@ async karta(arg){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const [rows,fd,pom]=await Promise.all([api('api/pending'),api('api/feed'),api('api/pomocnik/fronta').catch(()=>[])]);
-  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet','zaruka','nakupni'];
-  const sk=r=>DEN.includes(r.kind||'presun')?'den':r.kind==='vazby'?'noc':'rucne';
+  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet','nakupni'];
+  const sk=r=>DEN.includes(r.kind||'presun')?'den':(r.kind==='vazby'||r.kind==='zaruka')?'noc':'rucne';
   const tab=window._shTab||'den'; const pocet={den:rows.filter(r=>sk(r)==='den').length,noc:rows.filter(r=>sk(r)==='noc').length,pom:pom.length,rucne:rows.filter(r=>sk(r)==='rucne').length};
   const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',zaruka:'Záruka',nakupni:'Nákupní cena',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
@@ -747,8 +747,8 @@ async shoptet(){
       <button class="btn small" onclick="if(confirm('Nahrát teď připravené změny (${fd.pripraveno})? Shoptet si je stáhne v nejbližším naplánovaném čase (xx:24).'))api('api/feed/odeslat',{}).then(r=>{msg('Nahráno: '+r.polozek+' položek');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'))">📤 Nahrát teď</button></div>`}</div>`;
   const stavR=r=>r.feed_err?`<div style="color:var(--bad)">⚠ ${esc(r.feed_err)}</div><button class="btn small sec" onclick="api('api/feed/znovu',{ids:[${r.id}]}).then(()=>go('shoptet'))">↻ Poslat znovu</button>`:(r.feed_id?'<div class="mut">📤 odesláno, čeká na ověření</div>':'');
   const tabs=[['den','☀ Přes den','každou hodinu v xx:24'],['noc','🌙 V noci','úplný import cca 3:00'],['pom','🤖 Pomocník','do pár minut'],['rucne','✋ Ručně v adminu','udělá David']];
-  const popis={den:`<b>Automatický přenos přes den</b> – kusy, pozice, ceny, rezervace. Shoptet si změny stáhne v <b>xx:24</b> (další: <b>${esc(fd.dalsi||'?')}</b>); změny je potřeba mít připravené aspoň ~5 min předem. Po dalším načtení exportu se ověří a řádky zmizí samy.`,
-    noc:'<b>Noční úplný import</b> – související a podobné produkty. Zapíše se jednou denně v noci (cca 3:00), ráno po načtení exportu se ověří a řádky zmizí samy.',
+  const popis={den:`<b>Automatický přenos přes den</b> – kusy, pozice, ceny, rezervace. Kusy, pozice, ceny a nákupní ceny si Shoptet stáhne v <b>xx:24</b> (další: <b>${esc(fd.dalsi||'?')}</b>); změny je potřeba mít připravené aspoň ~5 min předem. Po dalším načtení exportu se ověří a řádky zmizí samy.`,
+    noc:'<b>Noční úplný import</b> – související a podobné produkty a záruka. Zapíše se jednou denně v noci (cca 3:00), ráno po načtení exportu se ověří a řádky zmizí samy.',
     pom:'<b>Pomocník (Claude v HA) přes Shoptet</b> – texty karet, rozměry, váha, EAN, příznak Nové/Použité, dostupnost, fotky. Obvykle do pár minut. Tady jsou jen zápisy, které ještě běží nebo selhaly – hotové zmizí samy.',
     rucne:'<b>Musí se udělat ručně v adminu Shoptetu</b> – to, co zatím neumí ani automatický přenos, ani pomocník (pole Stav zboží, DPH, založení nové karty). Po udělání dej u řádku ✔.'}[tab];
   const tabsHtml=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k,t,pz])=>`<button class="btn small ${k===tab?'':'sec'}" onclick="window._shTab='${k}';go('shoptet')">${t} <b>${pocet[k]}</b><br><span style="font-weight:400;font-size:11px">${pz}</span></button>`).join('')}</div>`;
