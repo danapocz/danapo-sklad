@@ -787,7 +787,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.18.2"
+    server_version = "SkladDANAPO/0.18.3"
 
     def log_message(self, fmt, *args):
         pass
@@ -2026,7 +2026,7 @@ def tisk(tiskarna_id, zpl):
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
 FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena")
-FEED_CASY = "07:24,08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
+FEED_CASY = "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
 for _c in ("feed_id", "feed_err"):
@@ -2058,7 +2058,7 @@ def _meta(k, v=None):
 def feed_casy():
     out = []
     c = (options().get("feed_casy") or "").strip()
-    if not c or c == _STARE_CASY:
+    if not c or c == _STARE_CASY or c.startswith("07:24,08:24"):
         c = FEED_CASY   # Shoptet nabízí jen časy xx:24
     for t in c.replace(";", ",").split(","):
         m = re.match(r"^\s*(\d{1,2})[:.](\d{2})\s*$", t)

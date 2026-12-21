@@ -1,5 +1,5 @@
 name: Sklad DANAPO
-version: "0.18.2"
+version: "0.18.3"
 slug: danapo_sklad
 description: Skladový systém DANAPO – bedny, pozice, příjem a zařazení zboží
 url: https://github.com/danapocz/danapo-sklad
@@ -23,7 +23,7 @@ options:
   objem_velka_bedna: "60x40x22"
   github_token: ""
   feed_auto: false
-  feed_casy: "07:24,08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
+  feed_casy: "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 schema:
   export_url: str?
   orders_url: str?

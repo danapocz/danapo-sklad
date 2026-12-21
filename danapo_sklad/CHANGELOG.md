@@ -1,3 +1,6 @@
+## 0.18.3
+- Časy přenosu podle nabídky Shoptetu: 8:24–19:24 (7:24 Shoptet nenabízí). Starý výchozí seznam se přepne sám.
+
 ## 0.18.2
 - Úkol: zaškrtávátko „Skrýt vyplněné řádky“ (sken kódu skrytý řádek zase ukáže).
 - Ke každému vyplněnému řádku se uloží stav skladu v okamžiku zápisu („sklad při zápisu 14 ks · 2. 1.“) – pozdější prodeje a naskladnění se při zpracování odečtou a nevypadají jako chyba počtu.
