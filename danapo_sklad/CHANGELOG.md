@@ -1,3 +1,6 @@
+## 0.20.2
+- Rezervace k nachystání se ukazují nahoře ve Vychystávání (všechny režimy) a jako upozornění na úvodní stránce.
+
 ## 0.20.1
 - Rozměry a váha zadané ve skladu (zařazení, příjem) se samy zapíšou do Shoptetu přes pomocníka. Dřív zůstávaly v seznamu „K zápisu“; ty čekající se po aktualizaci pošlou také.
 

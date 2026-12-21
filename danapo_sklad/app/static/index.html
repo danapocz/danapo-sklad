@@ -249,10 +249,12 @@ async home(){
   const nez=(await api('api/boxes?kind=nezarazena')).filter(b=>b.kusu>0||b.created_by!=='Shoptet');
   const pend=await api('api/pending');
   const uk=await api('api/ukoly?f=sklad');
+  const rzh=await api('api/rezervace?f=nachystat').catch(()=>[]);
+  window._rezHome=rzh.length?`<div class="msg warn" style="cursor:pointer" onclick="go('vychystani')">🛒 <b>${rzh.length} ${rzh.length===1?'rezervace čeká':'rezervace čekají'} na nachystání</b> do bedny Objednávky: ${rzh.map(r=>esc(r.zakaznik)).join(', ')} ›</div>`:'';
   window._ukolyHtml=uk.length?`<div class="card"><h2 style="cursor:pointer" onclick="go('ukoly')">📋 Úkoly ve skladu (${uk.length}) <span class="mut" style="font-size:14px;font-weight:400">– zobrazit všechny ›</span></h2>${uk.slice(0,5).map(u=>`<div class="row" style="cursor:pointer" onclick="go('ukol',${u.id})"><div class="grow">${esc(u.nazev||u.text)} ${ukStav(u.stav)}<div class="mut">${u.karta?esc(u.karta)+' · ':''}${u.termin?'termín '+esc(ukDatum(u.termin))+' · ':''}${esc(u.user)}${u.postup?` · vyplněno ${u.postup.vyplneno}/${u.postup.radku}`:''}</div></div><span style="font-size:20px">›</span></div>`).join('')}</div>`:'';
   if(PC()){
     const hist=(await api('api/history')).slice(0,12);
-    $('#view').innerHTML=`${me.produktu?'':'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu.</div>'}${window._ukolyHtml}
+    $('#view').innerHTML=`${me.produktu?'':'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu.</div>'}${window._rezHome||""}${window._ukolyHtml}
     <div class="cols3">
      <div class="card"><h2>Bedny nezařazených</h2><table class="tbl"><tr><th>Bedna</th><th>Kusů</th><th>Založil</th><th></th></tr>
       ${nez.map(b=>`<tr><td class="code">${esc(b.code)}</td><td>${fmt(b.kusu)}</td><td class="mut">${esc(b.created_by)}<br>${esc(b.created)}</td>
@@ -266,7 +268,7 @@ async home(){
     return;
   }
   $('#view').innerHTML=`
-  ${me.produktu?'' :'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu – otevři Nastavení a nahraj export produktů.</div>'}${window._ukolyHtml}
+  ${me.produktu?'' :'<div class="msg warn">Zatím nejsou nahraná data ze Shoptetu – otevři Nastavení a nahraj export produktů.</div>'}${window._rezHome||""}${window._ukolyHtml}
   <div class="grid">
     <button class="btn" onclick="go('prijem')">📥 Příjem do bedny nezařazených<small>skenuj zboží do bedny</small></button>
     <button class="btn" onclick="go('zarazeni')">📦 Zařadit bednu na pozice<small>bedna nezařazených → police a bedny</small></button>
@@ -435,6 +437,10 @@ async vychystani(arg){
   const d=await api('api/vychystani');
   if(!d.nastaveno){ $('#view').innerHTML='<div class="msg warn">Chybí adresa exportu objednávek. V HA → Aplikace → Sklad DANAPO → Konfigurace vyplň „orders_url“ (stejná jako shoptet_export_objednavky).</div>'; return; }
   const oo=d.objednavky;
+  const rz=await api('api/rezervace?f=nachystat').catch(()=>[]);
+  const rezHtml=rz.length?`<div class="card" style="border:2px solid var(--warn)"><h3 style="margin-top:0">🛒 Rezervace k nachystání do bedny Objednávky (${rz.length})</h3>
+     ${rz.map(r=>`<div class="row" style="cursor:pointer" onclick="go('rezervaceDetail',${r.id})"><div class="grow"><b>${esc(r.zakaznik)}</b>${r.termin?` · do ${esc(ukDatum(r.termin))}`:''}
+       <div style="font-size:14px">${r.polozky.filter(it=>it.stav==='rezervovano'&&!it.nachystano).map(it=>`<span class="code">${esc(it.product)}</span> ${esc(it.nazev.slice(0,50))} – <b>${fmt(it.ks)} ks</b> z <span class="code">${esc(it.odkud||'?')}</span>`).join('<br>')}</div></div><span style="font-size:20px">›</span></div>`).join('')}</div>`:'';
   const head=`<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
      <button class="btn small ${rezim==='obj'?'':'sec'}" onclick="go('vychystani',{rezim:'obj'})">Po objednávkách</button>
      <button class="btn small ${rezim==='trasa'?'':'sec'}" onclick="go('vychystani',{rezim:'trasa'})">Hromadně po trase</button>
@@ -452,13 +458,13 @@ async vychystani(arg){
         <div class="mut">${esc(o.shipping)} · ${esc(o.billing)}</div>
         <div class="bar"><i style="width:${Math.round(100*o.hotovo/Math.max(1,o.celkem))}%"></i></div><div class="mut">${o.hotovo} / ${o.celkem} položek</div></div>`};
     const sklad=oo.filter(o=>!o.cela_doma), doma=oo.filter(o=>o.cela_doma);
-    $('#view').innerHTML=head+(sklad.map(karta).join('')||'<div class="msg ok">Ve skladu nic k vychystání 👍</div>')+
+    $('#view').innerHTML=head+rezHtml+(sklad.map(karta).join('')||'<div class="msg ok">Ve skladu nic k vychystání 👍</div>')+
       (doma.length?`<details class="card"><summary><b>🏠 Celé z domova (${doma.length})</b> <span class="mut">– doma, vyrobit nebo sehnat (David)</span></summary>${doma.map(karta).join('')}</details>`:'');
     return;
   }
   if(rezim==='doma'){
     const dd=oo.filter(o=>o.ma_doma).sort((a,b)=>(a.doma_zbyva===0)-(b.doma_zbyva===0)||a.date.localeCompare(b.date));
-    $('#view').innerHTML=head+`<div class="mut" style="margin:0 0 8px">Objednávky s položkami z domova (sklad A, vyrobit, sehnat). Položky ze skladu B jsou jen pro přehled.</div>`+
+    $('#view').innerHTML=head+rezHtml+`<div class="mut" style="margin:0 0 8px">Objednávky s položkami z domova (sklad A, vyrobit, sehnat). Položky ze skladu B jsou jen pro přehled.</div>`+
       (dd.map(o=>{ const ok=o.hotovo>=o.celkem&&o.doma_zbyva===0;
         return `<div class="card" style="${ok?'opacity:.5;background:#eceef1':''}"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <a href="#" class="code" style="font-size:18px" onclick="event.preventDefault();go('objednavka','${esc(o.code)}')">${esc(o.code)}</a><span class="pill">${esc(o.status)}</span>
@@ -473,7 +479,7 @@ async vychystani(arg){
     for(const it of o.items){ if(it.jen_doma) continue; rows.push({...it,obj:o.code,nezapl:nezapl(o),box:it.hotovo?((it.picks[0]||{}).box||''):((it.plan[0]||{}).box||'')}); } }
   const skup={}; rows.forEach(r=>{const g=r.box?(r.box.startsWith('N-')?'Bedny nezařazené':'Sklad B – '+(r.box.split('-')[1]||'?')+'. patro'):'Bez pozice – hledat';(skup[g]=skup[g]||[]).push(r)});
   const nat=x=>x.replace(/\d+/g,n=>n.padStart(5,'0'));
-  $('#view').innerHTML=head+`<div class="mut" style="margin:0 0 8px">Vzaté položky zešednou a zůstanou tu, dokud se objednávce nezmění stav v Shoptetu.</div>`+
+  $('#view').innerHTML=head+rezHtml+`<div class="mut" style="margin:0 0 8px">Vzaté položky zešednou a zůstanou tu, dokud se objednávce nezmění stav v Shoptetu.</div>`+
    (Object.keys(skup).sort((a,b)=>a.startsWith('Bez')?-1:b.startsWith('Bez')?1:a.localeCompare(b)).map(g=>`<h2>${esc(g)}</h2><div class="card">${skup[g].sort((a,b)=>(a.hotovo-b.hotovo)||nat(a.box).localeCompare(nat(b.box))).map(r=>pickRow(r,r.obj)).join('')}</div>`).join('')||'<div class="msg ok">Vše nachystáno 👍</div>');
 },
 
