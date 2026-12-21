@@ -321,9 +321,10 @@ async zarazeni(arg){
   setTitle('Zařadit bednu na pozice');
   if(!arg||!arg.box){
     $('#scan').placeholder='Naskenuj bednu nezařazených…';
-    onScanHandler=async v=>{ const r=await api('api/scan?code='+encodeURIComponent(v));
+    onScanHandler=async v=>{ const r=await api('api/scan?bedna=1&code='+encodeURIComponent(v));
       if(r.typ==='bedna'&&r.kind==='nezarazena') return go('zarazeni',{box:r.code});
-      throw new Error('Naskenuj štítek bedny nezařazených (N-…).'); };
+      if(r.typ==='nova_nezarazena') throw new Error(`Bedna ${esc(r.code)} v aplikaci zatím není nebo je prázdná – nic v ní k zařazení.`);
+      throw new Error(`„${esc(v)}“ není štítek bedny nezařazených. Naskenuj bednu (např. 3 / Bedna 3 / N-3) nebo ji vyber níže.`); };
     const nez=await api('api/boxes?kind=nezarazena');
     $('#view').innerHTML=`<div class="card"><h2>Kterou bednu zařazuješ?</h2><p class="mut">Naskenuj její štítek nebo ji vyber.</p>
       ${nez.filter(b=>b.kusu>0).map(b=>`<button class="btn sec" style="margin-bottom:8px" onclick="go('zarazeni',{box:'${esc(b.code)}'})"><span class="code">${esc(b.code)}</span> — ${fmt(b.kusu)} ks</button>`).join('')||'<span class="mut">Žádná bedna nezařazených se zbožím.</span>'}</div>`;

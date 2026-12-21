@@ -1,3 +1,6 @@
+## 0.20.6
+- Zařadit bednu: štítek bedny se pozná i jako „3“, „Bedna 3“, „N-3“ (stejně jako v příjmu).
+
 ## 0.20.5
 - Související / podobné: při psaní názvu (stačí části slov, např. „potenc tesla“) aplikace nabízí odpovídající karty s fotkou a počtem kusů; klik nebo Enter přidá. Kód nebo sken funguje dál.
 
