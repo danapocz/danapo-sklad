@@ -10,7 +10,7 @@ STOP=$DIR/STOP
 mkdir -p $DIR/pozadavky $DIR/vysledky $DIR/hotovo $DIR/fotky/nahled
 echo "$(date '+%F %T') pomocník startuje" | tee -a $LOG
 CTI="mcp__claude_ai_Shoptet__product_search,mcp__claude_ai_Shoptet__product_find_by_code,mcp__claude_ai_Shoptet__product_detail,mcp__claude_ai_Shoptet__categories_list,mcp__claude_ai_Shoptet__brands_list,mcp__claude_ai_Shoptet__products_by_category,WebSearch,WebFetch,Bash(python3 /share/danapo_sklad/pomocnik/fotka.py:*)"
-ZAPIS="mcp__claude_ai_Shoptet__product_find_by_code,mcp__claude_ai_Shoptet__product_detail,mcp__claude_ai_Shoptet__product_update,mcp__claude_ai_Shoptet__variant_parameters_list,mcp__claude_ai_Shoptet__variant_parameter_create,mcp__claude_ai_Shoptet__variant_parameter_values_add,mcp__claude_ai_Shoptet__product_images_upload_link,mcp__claude_ai_Shoptet__product_images_add,mcp__claude_ai_Shoptet__job_status,mcp__claude_ai_Shoptet__job_result,Bash(python3 /share/danapo_sklad/pomocnik/fotka.py:*),Bash(curl:*)"
+ZAPIS="mcp__claude_ai_Shoptet__product_find_by_code,mcp__claude_ai_Shoptet__product_detail,mcp__claude_ai_Shoptet__product_update,mcp__claude_ai_Shoptet__variant_parameters_list,mcp__claude_ai_Shoptet__variant_parameter_create,mcp__claude_ai_Shoptet__variant_parameter_values_add,mcp__claude_ai_Shoptet__product_images_upload_link,mcp__claude_ai_Shoptet__product_images_add,mcp__claude_ai_Shoptet__job_status,mcp__claude_ai_Shoptet__job_result,Bash(python3 /share/danapo_sklad/pomocnik/fotka.py:*),Bash(python3 /share/danapo_sklad/pomocnik/nahraj_fotku.py:*)"
 while [ ! -f "$STOP" ]; do
   for f in $DIR/pozadavky/*.json; do
     [ -e "$f" ] || continue
