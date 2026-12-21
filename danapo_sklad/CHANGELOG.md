@@ -1,3 +1,8 @@
+## 0.19.1
+- Velké štítky na šířku: u tiskárny volba Orientace (na výšku / na šířku / na šířku otočeně), jde změnit i u přidané tiskárny.
+- Štítky beden a polic: v detailu bedny „🖨 Štítek bedny“, v regálu „🖨 Štítky celého regálu“. Čárový kód BX:… / PL:…, velký kód místa a popis (Sklad B · 1. patro · regál 5 · police C · bedna 4).
+- Velký štítek se celý kreslí jako obrázek (vlastní Code 128) – stejný vzhled na EPL i ZPL tiskárnách.
+
 ## 0.19.0
 - Velké štítky (např. 10×15 cm na krabice): čárový kód, velké číslo kódu a vlastní text s diakritikou. Na kartě tlačítko „🖨 Velký štítek“, v Nastavení se pro každé zařízení vybere tiskárna na malé i velké štítky.
 - Tiskárny sdílené z Windows (Služba tisku LPD, např. Zebra LP 2844 na USB) a jazyk EPL.

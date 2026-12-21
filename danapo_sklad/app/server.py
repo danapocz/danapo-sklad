@@ -122,7 +122,7 @@ CON.execute("CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCR
 if "druh" not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
     CON.execute("ALTER TABLE tiskarny ADD COLUMN druh TEXT DEFAULT 'zbozi'")
     CON.commit()
-for _c, _t in (("jazyk", "TEXT DEFAULT 'zpl'"), ("spojeni", "TEXT DEFAULT 'raw'"), ("fronta", "TEXT")):
+for _c, _t in (("jazyk", "TEXT DEFAULT 'zpl'"), ("spojeni", "TEXT DEFAULT 'raw'"), ("fronta", "TEXT"), ("orientace", "TEXT DEFAULT 'na_vysku'")):
     if _c not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
         CON.execute(f"ALTER TABLE tiskarny ADD COLUMN {_c} {_t}")
 CON.commit()
@@ -1226,6 +1226,9 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/tiskarny":
                 if d.get("smazat"):
                     ex("DELETE FROM tiskarny WHERE id=?", (int(d["smazat"]),))
+                elif d.get("orientace_id"):
+                    o_ = d.get("orientace") if d.get("orientace") in ("na_vysku", "na_sirku", "na_sirku_180") else "na_vysku"
+                    ex("UPDATE tiskarny SET orientace=? WHERE id=?", (o_, int(d["orientace_id"])))
                 else:
                     ip = (d.get("ip") or "").strip()
                     if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
@@ -1234,17 +1237,27 @@ class H(BaseHTTPRequestHandler):
                     fronta = re.sub(r"[^\w.-]", "", d.get("fronta") or "")
                     if spoj == "lpd" and not fronta:
                         return self.err("U tiskárny sdílené z Windows (LPD) zadej název sdílení, např. ZEBRA2844")
-                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm,druh,jazyk,spojeni,fronta) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm,druh,jazyk,spojeni,fronta,orientace) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                        ((d.get("nazev") or ip).strip(), ip, 515 if spoj == "lpd" else int(d.get("port") or 9100), int(d.get("dpi") or 203),
                         float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20), d.get("druh") or "zbozi",
-                        "epl" if d.get("jazyk") == "epl" else "zpl", spoj, fronta))
+                        "epl" if d.get("jazyk") == "epl" else "zpl", spoj, fronta,
+                        d.get("orientace") if d.get("orientace") in ("na_vysku", "na_sirku", "na_sirku_180") else "na_vysku"))
                 return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
             if path == "/api/tisk":
                 t = q1("SELECT * FROM tiskarny WHERE id=?", (int(d.get("tiskarna") or 0),))
                 if not t:
                     return self.err("Vyber tiskárnu (Nastavení → Tiskárny)")
                 kody = d.get("kody") or [{"code": d.get("code"), "ks": d.get("ks", 1)}]
-                if d.get("velky") or t.get("druh") == "velke":
+                if d.get("bedny"):
+                    import stitky
+                    zpl = b""
+                    for bc in d["bedny"]:
+                        bc = str(bc).strip().upper()
+                        pref = "PL:" if not re.search(r"\(\d+\)$", bc) else "BX:"
+                        img = stitky.obrazek(pref + bc, bc, popis_mista(bc), t["sirka_mm"], t["vyska_mm"], t["dpi"] or 203, t.get("orientace") or "na_vysku")
+                        zpl += stitky.epl(img) if t.get("jazyk") == "epl" else stitky.zpl(img)
+                    kody = [{"code": b, "ks": 1} for b in d["bedny"]]
+                elif d.get("velky") or t.get("druh") == "velke":
                     zpl = b"".join(velky_stitek(k["code"], d.get("text", ""), k.get("ks", 1), t) for k in kody if k.get("code"))
                 elif t.get("jazyk") == "epl":
                     zpl = b"".join(epl_stitek(k["code"], k.get("ks", 1), t) for k in kody if k.get("code"))
@@ -2155,36 +2168,24 @@ def epl_stitek(code, ks, t):
 
 def velky_stitek(code, text, ks, t):
     """Velký štítek (např. 100×150 mm): čárový kód, velké číslo kódu a vlastní text (co je v krabici)."""
+    import stitky
     p = product_row(code) or {}
     text = (text or "").strip() or (p.get("name") or "")
-    dpm = (t.get("dpi") or 203) / 25.4
-    W, H = int((t.get("sirka_mm") or 100) * dpm), int((t.get("vyska_mm") or 150) * dpm)
-    m = int(4 * dpm)
-    code_c = re.sub(r'["\\^~]', "", code)
-    bar_h = int(H * 0.22)
-    cislo = _text_obrazek([code_c], W - 2 * m, int(H * 0.13), max_vyska=int(H * 0.15))
-    yb = m
-    yc = yb + bar_h + int(2 * dpm)
-    yt = yc + cislo.size[1] + int(4 * dpm)
-    popis = _text_obrazek([r for r in text.splitlines() if r.strip()] or [" "], W - 2 * m, int(H * 0.065),
-                          max_vyska=H - yt - m)
-    if t.get("jazyk") == "epl":
-        nb = 4 if len(code_c) <= 8 else 3
-        bw = (len(code_c) * 11 + 35) * nb
-        return (f"\nN\nq{W}\nQ{H},24\nB{max(m, (W - bw) // 2)},{yb},0,1,{nb},{nb*2},{bar_h},N,\"{code_c}\"\n").encode() + \
-            _bitmapa_epl(m, yc, cislo) + _bitmapa_epl(m, yt, popis) + f"P{max(1, int(ks))}\n".encode()
-    # ZPL (síťové Zebry) – text jako grafika kvůli diakritice
-    def gf(x, y, img):
-        img = img.convert("1"); w, h = img.size; wb = (w + 7) // 8; px = img.load(); hx = []
-        for yy in range(h):
-            row = 0
-            bits = []
-            for xx in range(wb * 8):
-                bits.append("1" if xx < w and px[xx, yy] == 0 else "0")
-            hx.append("".join(f"{int(''.join(bits[i:i+8]), 2):02X}" for i in range(0, len(bits), 8)))
-        return f"^FO{x},{y}^GFA,{wb*h},{wb*h},{wb},{''.join(hx)}^FS"
-    return (f"^XA^CI28^PW{W}^LL{H}^LH0,0^FO{m},{yb}^BY4^BCN,{bar_h},N,N,N,A^FD{code_c}^FS"
-            + gf(m, yc, cislo) + gf(m, yt, popis) + f"^PQ{max(1, int(ks))}^XZ").encode()
+    img = stitky.obrazek(code, code, text, t.get("sirka_mm") or 100, t.get("vyska_mm") or 150, t.get("dpi") or 203, t.get("orientace") or "na_vysku")
+    return stitky.epl(img, ks) if t.get("jazyk") == "epl" else stitky.zpl(img, ks)
+
+
+def popis_mista(code):
+    """B-1-5-C(4) → Sklad B · 1. patro · regál 5 · police C · bedna 4"""
+    m = re.match(r"^([A-Z])-(\d+)(V?)-([\w]+)-([A-Z])(?:\((\d+)\))?$", code)
+    if code.startswith("N-"):
+        return "Bedna nezařazených"
+    if not m:
+        return ""
+    t = [f"Sklad {m[1]}", f"{m[2]}. patro" + (" (vysavače)" if m[3] else ""), f"regál {m[4]}", f"police {m[5]}"]
+    if m[6]:
+        t.append(f"bedna {m[6]}")
+    return " · ".join(t)
 
 
 

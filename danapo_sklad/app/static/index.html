@@ -542,14 +542,17 @@ async regal(arg){
       return `<div class="shelf"><div class="lbl">${p}</div><div class="tiles">${rs.map(tile).join('')||'<span class="mut">nic nezapsáno</span>'}</div></div>`}).join('');
     const bez=rows.filter(r=>!r.police); if(bez.length) body+=`<div class="shelf"><div class="lbl">?</div><div class="tiles">${bez.map(tile).join('')}</div></div>`;
   }
+  window._regalKody=rows.map(r=>r.code).filter(Boolean);
   $('#view').innerHTML=`<button class="btn small sec" onclick="go('mapa',{patro:'${patro}'})">‹ Zpět na mapu</button>
+    ${!sup&&rows.length?`<button class="btn small sec" style="margin-left:6px" onclick="if(confirm('Vytisknout štítky všech '+window._regalKody.length+' beden a polic tohoto regálu?'))tiskBedny(window._regalKody)">🖨 Štítky celého regálu</button>`:''}
     <div class="card" style="margin-top:10px">${sup?'<div class="mut">Každý šuplík cca 15 × 10 × 20 cm. Kód šuplíku např. '+patro+'-'+lab+'1-1.</div>':'<div class="mut">Police E nahoře (u stropu) až A dole (u země). Klikni na bednu pro obsah. Zaplnění je odhad: z rozměrů zboží, a kde chybí, z jeho váhy; velikost beden zatím odhadem.</div>'}${body}</div>`;
 },
 
 async bedna(code){
   setTitle('Bedna '+code);
   const b=await api('api/box?code='+encodeURIComponent(code));
-  $('#view').innerHTML=(window.lastRegal&&!b.code.startsWith('N-')?`<button class="btn small sec" style="margin-bottom:10px" onclick="go('regal',window.lastRegal)">‹ Zpět na regál</button>`:'')+boxCard(b,false)+(b.kind==='nezarazena'?`<div class="grid"><button class="btn sec" onclick="go('prijem',{box:'${esc(b.code)}'})">Doplnit zboží</button><button class="btn" onclick="go('zarazeni',{box:'${esc(b.code)}'})">Zařadit</button></div>`:'');
+  $('#view').innerHTML=(window.lastRegal&&!b.code.startsWith('N-')?`<button class="btn small sec" style="margin-bottom:10px" onclick="go('regal',window.lastRegal)">‹ Zpět na regál</button>`:'')+boxCard(b,false)+(b.kind==='nezarazena'?`<div class="grid"><button class="btn sec" onclick="go('prijem',{box:'${esc(b.code)}'})">Doplnit zboží</button><button class="btn" onclick="go('zarazeni',{box:'${esc(b.code)}'})">Zařadit</button></div>`:'')+
+    `<div style="margin-top:10px"><button class="btn small sec" onclick="tiskBedny(['${esc(b.code)}'])">🖨 Štítek bedny</button></div>`;
 },
 
 async zbozi(code){ return VIEWS.karta(code); },
@@ -837,7 +840,8 @@ async nastaveni(){
        <div class="f"><label>Druh</label><select id="tdr"><option value="zbozi">zboží (malé štítky)</option><option value="velke">velké štítky zboží (krabice)</option><option value="bedny">bedny a police</option></select></div>
        <div class="f"><label>Jazyk tiskárny</label><select id="tjaz"><option value="zpl">ZPL (GK420, ZD…)</option><option value="epl">EPL (LP 2844, TLP 2844)</option></select></div>
        <div class="f"><label>Připojení</label><select id="tspo" onchange="$('#tfrw').style.display=this.value==='lpd'?'':'none'"><option value="raw">síťová tiskárna (port 9100)</option><option value="lpd">sdílená z Windows (LPD)</option></select></div>
-       <div class="f" id="tfrw" style="display:none"><label>Název sdílení</label><input id="tfr" placeholder="ZEBRA2844"></div></div>
+       <div class="f" id="tfrw" style="display:none"><label>Název sdílení</label><input id="tfr" placeholder="ZEBRA2844"></div>
+       <div class="f"><label>Orientace</label><select id="tori"><option value="na_vysku">na výšku</option><option value="na_sirku">na šířku</option><option value="na_sirku_180">na šířku (otočeně)</option></select></div></div>
      <button class="btn small ok" style="margin-top:6px" onclick="addTisk()">Přidat tiskárnu</button></div>
    <div class="card"><h2>Uživatelé skladu</h2><div id="users">…</div>
      <div class="manual"><input id="newuser" placeholder="jméno nového kolegy"><button class="btn small ok" onclick="addUser()">Přidat</button></div></div>
@@ -890,9 +894,10 @@ function renderTisk(ts){ const zb=ts.filter(t=>(t.druh||'zbozi')==='zbozi'), vl=
   $('#tisk').innerHTML=(zb.length||vl.length?`<div class="msg ok" style="margin-bottom:8px">${zb.length?`Toto zařízení tiskne <b>malé štítky</b> na: ${vyber(zb,'tiskarna',cur)}`:''}${vl.length?`<div style="margin-top:6px"><b>Velké štítky</b> na: ${vyber(vl,'tiskarna_velke',curv)}</div>`:''}</div>`:'')+
    ts.map(t=>`<div class="row"><span class="grow">🖨 <b>${esc(t.nazev)}</b> <span class="mut">${esc(t.ip)}${t.spojeni==='lpd'?' (Windows: '+esc(t.fronta||'')+')':''} · ${(t.jazyk||'zpl').toUpperCase()} · ${t.dpi} dpi · ${t.sirka_mm}×${t.vyska_mm} mm · ${{bedny:'bedny',velke:'velké štítky'}[t.druh]||'zboží'}</span></span>
    <button class="btn small sec" onclick="api('api/tisk',{tiskarna:${t.id},code:'100001/1',ks:1,text:'Zkušební štítek – příliš žluťoučký kůň'}).then(()=>msg('Zkušební štítek odeslán na ${esc(t.nazev)}.')).catch(e=>msg(esc(e.message),'bad'))">Zkušební štítek</button>
+   ${t.druh!=='zbozi'?`<select class="btn small sec" onchange="api('api/tiskarny',{orientace_id:${t.id},orientace:this.value}).then(r=>{renderTisk(r);msg('Orientace uložena.')})">${[['na_vysku','na výšku'],['na_sirku','na šířku'],['na_sirku_180','na šířku (otočeně)']].map(([k,n])=>`<option value="${k}" ${k===(t.orientace||'na_vysku')?'selected':''}>${n}</option>`).join('')}</select>`:''}
    <button class="btn small sec" onclick="if(confirm('Odebrat tiskárnu?'))api('api/tiskarny',{smazat:${t.id}}).then(renderTisk)">Odebrat</button></div>`).join('')||'<span class="mut">Žádná tiskárna.</span>'; }
 async function addTisk(){ const sz=($('#tsz').value||'40x20').split(/[x×]/);
-  try{ renderTisk(await api('api/tiskarny',{nazev:$('#tnaz').value,ip:$('#tip').value,dpi:$('#tdpi').value,sirka_mm:sz[0],vyska_mm:sz[1]||20,druh:$('#tdr').value,jazyk:$('#tjaz').value,spojeni:$('#tspo').value,fronta:$('#tfr').value})); }catch(e){msg(esc(e.message),'bad')} }
+  try{ renderTisk(await api('api/tiskarny',{nazev:$('#tnaz').value,ip:$('#tip').value,dpi:$('#tdpi').value,sirka_mm:sz[0],vyska_mm:sz[1]||20,druh:$('#tdr').value,jazyk:$('#tjaz').value,spojeni:$('#tspo').value,fronta:$('#tfr').value,orientace:$('#tori').value})); }catch(e){msg(esc(e.message),'bad')} }
 async function tiskStitku(code,ks){
   const ts=(await api('api/tiskarny')).filter(t=>(t.druh||'zbozi')==='zbozi'); if(!ts.length) return msg('Nejdřív přidej tiskárnu na zboží v Nastavení.','bad');
   let tid=localStorage.getItem('tiskarna'); const pevna=ts.find(t=>String(t.id)===tid);
@@ -907,6 +912,12 @@ async function tiskVelky(code,ks,nazev){
   const text=prompt('Text na velký štítek (co je v krabici). Nový řádek = „ / “.', (nazev||'').slice(0,80));
   if(text===null) return; localStorage.setItem('tiskarna_velke',tid);
   try{ const r=await api('api/tisk',{tiskarna:+tid,code,ks,velky:true,text:text.split(' / ').join('\n')}); msg(`🖨 ${fmt(ks)}× velký štítek <span class="code">${esc(code)}</span> → ${esc(r.tiskarna)}`); }catch(e){msg(esc(e.message),'bad')}
+}
+async function tiskBedny(kody){
+  const ts=(await api('api/tiskarny')).filter(t=>t.druh==='bedny'||t.druh==='velke'); if(!ts.length) return msg('Nejdřív přidej tiskárnu na velké štítky nebo bedny v Nastavení.','bad');
+  let tid=localStorage.getItem('tiskarna_bedny')||localStorage.getItem('tiskarna_velke'); if(!ts.find(t=>String(t.id)===tid)) tid=String((ts.find(t=>t.druh==='bedny')||ts[0]).id);
+  if(ts.length>1&&!localStorage.getItem('tiskarna_bedny')){ const v=prompt('Na kterou tiskárnu?\n'+ts.map((t,i)=>`${i+1} = ${t.nazev}`).join('\n'),'1'); if(v===null) return; const t=ts[(+v||1)-1]; if(t) tid=String(t.id); localStorage.setItem('tiskarna_bedny',tid); }
+  try{ const r=await api('api/tisk',{tiskarna:+tid,bedny:kody}); msg(`🖨 ${kody.length}× štítek ${kody.length===1?esc(kody[0]):'beden'} → ${esc(r.tiskarna)}`); }catch(e){msg(esc(e.message),'bad')}
 }
 function renderUsers(us){ $('#users').innerHTML=us.map(u=>`<div class="row"><span class="grow">👤 ${esc(u)}</span><button class="btn small sec" onclick="if(confirm('Odebrat uživatele ${esc(u)}? Historie zůstane.'))api('api/users',{name:'${esc(u)}',action:'remove'}).then(renderUsers)">Odebrat</button></div>`).join(''); }
 async function addUser(){ const n=$('#newuser').value.trim(); if(!n) return; renderUsers(await api('api/users',{name:n})); $('#newuser').value=''; }
