@@ -1,3 +1,6 @@
+## 0.20.4
+- Karta: fotky nahrané v aplikaci se po založení karty na shopu už neukazují vedle fotek ze Shoptetu (byly tam dvakrát).
+
 ## 0.20.3
 - Načítání velkého exportu (XLSX, každou hodinu) běží v samostatném procesu – aplikace během něj už nezpomaluje.
 

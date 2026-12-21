@@ -587,7 +587,8 @@ async karta(arg){
     return `<div class="f${nv}"><label>${lab}</label><input ${opt.list?`list="${opt.list}"`:''} inputmode="${opt.num?'decimal':'text'}" value="${esc(v??'')}" oninput="_E['${key}']=this.value"></div>`; };
   const imgs=novy?[]:(p.images||[]);
   const fkod=novy?F.tmp_id:(code||'').split('/')[0];
-  const nove=novy?(window._fotkyNove||[]):(p.fotky_nove||[]);
+  // fotky nahrané v aplikaci: jen dokud karta nemá fotky na shopu (pak už jsou v Shoptetu a ukazovaly by se dvakrát)
+  const nove=novy?(window._fotkyNove||[]):((p.guid&&(p.images||[]).length)?[]:(p.fotky_nove||[]));
   const lzeFoto=edit||!p.guid;   // nová karta nebo karta, která ještě není na shopu
   (window._kartaFotky=window._kartaFotky||{})[fkod]=nove;
   const fotoInp=`<input type="file" accept="image/*" multiple style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')">`;
