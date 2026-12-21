@@ -272,69 +272,82 @@ def import_csv(raw: bytes):
     n = 0
     ts = now()
     last_name = {}
-    with LOCK:
-        for r in rd:
-            code = (r.get("code") or "").strip()
-            if not code:
-                continue
-            name = (r.get(c_name) or "").strip() if c_name else ""
-            pair = (r.get(c_pair) or "").strip() if c_pair else ""
-            # varianty mají v exportu často prázdný název – vezmi název hlavní karty
-            if name:
-                last_name[pair or code] = name
-            else:
-                name = last_name.get(pair, "")
-            # fotka: defaultImage = fotka přiřazená variantě, jinak první fotka karty (image)
-            img = image_url((r.get(c_def) or "").strip()) if c_def else ""
-            if not img and c_img1:
-                img = image_url((r.get(c_img1) or "").strip())
-            # popis varianty z variant:* sloupců (např. „1F PE61 B6“)
-            var = " / ".join(v for v in ((r.get(c) or "").strip() for c in c_vars) if v)
-            vals = dict(
-                name=name, pair_code=pair,
-                ean=(r.get(c_ean) or "").strip() if c_ean else None,
-                w=_num(r.get(c_w)) if c_w else None, h=_num(r.get(c_h)) if c_h else None,
-                d=_num(r.get(c_d)) if c_d else None, weight=_num(r.get(c_wt)) if c_wt else None,
-                st_unsorted=_num(r.get(c_su)) if c_su else None,
-                st_p1=_num(r.get(c_p1)) if c_p1 else None, st_p2=_num(r.get(c_p2)) if c_p2 else None,
-                loc_p1=bez_kontroly((r.get(c_l1) or "").strip()) if c_l1 else None,
-                loc_p2=bez_kontroly((r.get(c_l2) or "").strip()) if c_l2 else None,
-                loc_un=bez_kontroly((r.get(c_lu) or "").strip()) if c_lu else None,
-                img=img or None,
-                variant=var or None,
-                brand=(r.get(c_brand) or "").strip() if c_brand else None,
-                category=(r.get(c_cat) or "").strip() if c_cat else None,
-                price=_num(r.get(c_price)) if c_price else None,
-                vat=_num(r.get(c_vat)) if c_vat else None,
-                ext_code=(r.get(c_ext) or "").strip() if c_ext else None,
-                mpn=(r.get(c_mpn) or "").strip() if c_mpn else None,
-                visible=((r.get(c_vvis) or r.get(c_vis) or "").strip() if (c_vis or c_vvis) else None),
-                guid=(r.get(c_guid) or "").strip() if c_guid else None,
-                condition=(r.get(c_cond) or "").strip() if c_cond else None,
-                short_desc=(r.get(c_short) or "").strip() if c_short else None,
-                description=(r.get(c_desc) or "").strip() if c_desc else None,
-                images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
-                categories=json.dumps([x.strip() for x in (r.get(c) for c in c_cats) if x and x.strip()], ensure_ascii=False) if c_cats else None,
-                related=json.dumps([x.strip() for x in (r.get(c) for c in c_rel) if x and x.strip()], ensure_ascii=False) if c_rel else None,
-                alternative=json.dumps([x.strip() for x in (r.get(c) for c in c_alt) if x and x.strip()], ensure_ascii=False) if c_alt else None,
-            )
-            old = q1("SELECT * FROM products WHERE code=?", (code,))
-            if old:
-                # prázdné hodnoty nic nemažou
-                sets = {k: v for k, v in vals.items() if v not in (None, "")}
-                if c_lu:  # pozice v bednách nezařazených se ze Shoptetu přebírá vždy (i prázdná)
-                    sets["loc_un"] = vals["loc_un"] or ""
-                if sets:
-                    CON.execute(
-                        "UPDATE products SET " + ",".join(f"{k}=?" for k in sets) + ",updated=? WHERE code=?",
-                        (*sets.values(), ts, code),
-                    )
-            else:
-                CON.execute(
-                    "INSERT INTO products(code," + ",".join(vals) + ",updated) VALUES(?" + ",?" * len(vals) + ",?)",
-                    (code, *vals.values(), ts),
+    def _davky(gen, n=300):
+        b = []
+        for x in gen:
+            b.append(x)
+            if len(b) >= n:
+                yield b
+                b = []
+        if b:
+            yield b
+    # čtení exportu (u XLSX pomalé) běží mimo zámek; databáze se zamyká jen po dávkách, aby aplikace nestála
+    for davka in _davky(rd):
+        with LOCK:
+            for r in davka:
+                code = (r.get("code") or "").strip()
+                if not code:
+                    continue
+                name = (r.get(c_name) or "").strip() if c_name else ""
+                pair = (r.get(c_pair) or "").strip() if c_pair else ""
+                # varianty mají v exportu často prázdný název – vezmi název hlavní karty
+                if name:
+                    last_name[pair or code] = name
+                else:
+                    name = last_name.get(pair, "")
+                # fotka: defaultImage = fotka přiřazená variantě, jinak první fotka karty (image)
+                img = image_url((r.get(c_def) or "").strip()) if c_def else ""
+                if not img and c_img1:
+                    img = image_url((r.get(c_img1) or "").strip())
+                # popis varianty z variant:* sloupců (např. „1F PE61 B6“)
+                var = " / ".join(v for v in ((r.get(c) or "").strip() for c in c_vars) if v)
+                vals = dict(
+                    name=name, pair_code=pair,
+                    ean=(r.get(c_ean) or "").strip() if c_ean else None,
+                    w=_num(r.get(c_w)) if c_w else None, h=_num(r.get(c_h)) if c_h else None,
+                    d=_num(r.get(c_d)) if c_d else None, weight=_num(r.get(c_wt)) if c_wt else None,
+                    st_unsorted=_num(r.get(c_su)) if c_su else None,
+                    st_p1=_num(r.get(c_p1)) if c_p1 else None, st_p2=_num(r.get(c_p2)) if c_p2 else None,
+                    loc_p1=bez_kontroly((r.get(c_l1) or "").strip()) if c_l1 else None,
+                    loc_p2=bez_kontroly((r.get(c_l2) or "").strip()) if c_l2 else None,
+                    loc_un=bez_kontroly((r.get(c_lu) or "").strip()) if c_lu else None,
+                    img=img or None,
+                    variant=var or None,
+                    brand=(r.get(c_brand) or "").strip() if c_brand else None,
+                    category=(r.get(c_cat) or "").strip() if c_cat else None,
+                    price=_num(r.get(c_price)) if c_price else None,
+                    vat=_num(r.get(c_vat)) if c_vat else None,
+                    ext_code=(r.get(c_ext) or "").strip() if c_ext else None,
+                    mpn=(r.get(c_mpn) or "").strip() if c_mpn else None,
+                    visible=((r.get(c_vvis) or r.get(c_vis) or "").strip() if (c_vis or c_vvis) else None),
+                    guid=(r.get(c_guid) or "").strip() if c_guid else None,
+                    condition=(r.get(c_cond) or "").strip() if c_cond else None,
+                    short_desc=(r.get(c_short) or "").strip() if c_short else None,
+                    description=(r.get(c_desc) or "").strip() if c_desc else None,
+                    images=json.dumps(list(dict.fromkeys(image_url(x.strip()) for x in ([r.get(c_def)] + [r.get(c) for c in c_imgs]) if x and x.strip()))[:12]) if (c_imgs or c_def) else None,
+                    categories=json.dumps([x.strip() for x in (r.get(c) for c in c_cats) if x and x.strip()], ensure_ascii=False) if c_cats else None,
+                    related=json.dumps([x.strip() for x in (r.get(c) for c in c_rel) if x and x.strip()], ensure_ascii=False) if c_rel else None,
+                    alternative=json.dumps([x.strip() for x in (r.get(c) for c in c_alt) if x and x.strip()], ensure_ascii=False) if c_alt else None,
                 )
-            n += 1
+                old = q1("SELECT * FROM products WHERE code=?", (code,))
+                if old:
+                    # prázdné hodnoty nic nemažou
+                    sets = {k: v for k, v in vals.items() if v not in (None, "")}
+                    if c_lu:  # pozice v bednách nezařazených se ze Shoptetu přebírá vždy (i prázdná)
+                        sets["loc_un"] = vals["loc_un"] or ""
+                    if sets:
+                        CON.execute(
+                            "UPDATE products SET " + ",".join(f"{k}=?" for k in sets) + ",updated=? WHERE code=?",
+                            (*sets.values(), ts, code),
+                        )
+                else:
+                    CON.execute(
+                        "INSERT INTO products(code," + ",".join(vals) + ",updated) VALUES(?" + ",?" * len(vals) + ",?)",
+                        (code, *vals.values(), ts),
+                    )
+                n += 1
+            CON.commit()
+    with LOCK:
         CON.execute("INSERT OR REPLACE INTO meta VALUES('last_import',?)", (ts,))
         CON.commit()
     try:   # nezapsané úpravy z aplikace mají přednost před exportem (aby se neukazoval starý text)
@@ -507,12 +520,30 @@ def sync_contents():
     return len({b for (b, _), n in want.items() if n > 0 and b.startswith("N-")})
 
 
-def import_url():
+_IMPORT_BEZI = threading.Lock()
+_IMPORT_KONEC = [0.0]
+
+
+def import_url(vynutit=False):
+    """Stáhne a načte export. Nikdy dva najednou; automaticky nejvýš jednou za 10 minut (export je velký)."""
     url = options().get("export_url", "").strip()
     if not url:
         raise ValueError("V nastavení doplňku chybí adresa exportu (export_url).")
-    with urllib.request.urlopen(url, timeout=120) as resp:
-        return import_csv(resp.read())
+    if not vynutit and time.time() - _IMPORT_KONEC[0] < 600:
+        return {"preskoceno": "načteno před méně než 10 minutami"}
+    if not _IMPORT_BEZI.acquire(blocking=False):
+        return {"preskoceno": "načítání už běží"}
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(url, timeout=300) as resp:
+            data = resp.read()
+        t1 = time.time()
+        r = import_csv(data)
+        print(f"Import exportu: stažení {t1 - t0:.0f} s ({len(data) / 1e6:.1f} MB), načtení {time.time() - t1:.0f} s")
+        return r
+    finally:
+        _IMPORT_KONEC[0] = time.time()
+        _IMPORT_BEZI.release()
 
 
 # ---------------------------------------------------------------- logika skladu
@@ -787,7 +818,7 @@ def next_unsorted_code():
 
 # ---------------------------------------------------------------- API
 class H(BaseHTTPRequestHandler):
-    server_version = "SkladDANAPO/0.18.4"
+    server_version = "SkladDANAPO/0.18.5"
 
     def log_message(self, fmt, *args):
         pass
@@ -1037,7 +1068,7 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/import":
                 return self.send(import_csv(self.body()))
             if path == "/api/import_url":
-                return self.send(import_url())
+                return self.send(import_url(vynutit=True))
             d = {} if path == "/api/foto" else self.jbody()
             if path.startswith("/api/ukol"):
                 r_ = ukoly_post(self, path, d, user)

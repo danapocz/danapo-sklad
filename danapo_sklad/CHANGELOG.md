@@ -1,3 +1,6 @@
+## 0.18.5
+- Rychlost: načítání exportu (XLSX s popisy) už neblokuje aplikaci – databáze se zamyká jen po dávkách; nikdy dvě načítání najednou, automaticky nejvýš 1× za 10 min (ruční vždy). Do protokolu se píše, jak dlouho stažení a načtení trvalo.
+
 ## 0.18.4
 - Přenos: když si Shoptet soubor nestáhl (nic se nezměnilo), položky se samy pošlou znovu – žádné „⚠ nezapsal“.
 - Feed obsahuje čas vytvoření (Shoptet jinak stejný obsah přeskočí).
