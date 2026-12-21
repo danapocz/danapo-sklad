@@ -1,3 +1,6 @@
+## 0.20.1
+- Rozměry a váha zadané ve skladu (zařazení, příjem) se samy zapíšou do Shoptetu přes pomocníka. Dřív zůstávaly v seznamu „K zápisu“; ty čekající se po aktualizaci pošlou také.
+
 ## 0.20.0
 - Nová karta **🛒 Rezervace** (rezervace a předobjednávky pro zákazníky, bedna Objednávky): záložky K nachystání / V bedně Objednávky / Čeká na zboží / Vydané–zrušené, počet k nachystání v menu.
 - Nová rezervace z menu nebo z karty („🛒 Rezervovat pro zákazníka“): zákazník, telefon, poznámka, termín (nepovinný), zboží skenem. Co je volné, se hned odečte ze skladu (aplikace + Shoptet přes automatický přenos); co není, čeká jako předobjednávka.

@@ -1639,10 +1639,7 @@ class H(BaseHTTPRequestHandler):
                 hid = log(user, "rozmery", code, 0, "", "", json.dumps(vals))
                 ex("DELETE FROM pending WHERE done=0 AND kind='rozmery' AND product=?", (code,))
                 p = product_row(code)
-                ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,data)"
-                   " VALUES(?,?,?,?,?,?,?,?,?,?)",
-                   (now(), user, code, 0, "", "", "", hid, "rozmery",
-                    json.dumps({k: p[k] for k in ("w", "h", "d", "weight")})))
+                rozmery_do_shoptetu(code, user)
                 return self.send(p)
 
             if path == "/api/undo":
@@ -1956,6 +1953,19 @@ def zapis_pozadavek(code, zmeny, user, zadani="", pending_id=None):
        (rid + "-a", code, now(), user, zadani or "ruční úprava karty", json.dumps({"rucne": True, "pending_id": pending_id}),
         rid, json.dumps(zmeny, ensure_ascii=False)))
     return rid
+
+
+def rozmery_do_shoptetu(code, user):
+    """Rozměry a váha zadané ve skladu → pomocník je zapíše přes Shoptet MCP (u karty, která už je na shopu)."""
+    p = product_row(code) or {}
+    if not p.get("guid"):
+        return None   # nová karta – rozměry jdou se založením
+    z = {}
+    if p.get("w") and p.get("h") and p.get("d"):
+        z["rozmery"] = {"w": p["w"], "h": p["h"], "d": p["d"]}
+    if p.get("weight"):
+        z["vaha"] = p["weight"]
+    return zapis_pozadavek(code, z, user, "rozměry ze skladu") if z else None
 
 
 def uloz_vazby(code, vaz, user):
@@ -3124,6 +3134,12 @@ if __name__ == "__main__":
     threading.Thread(target=feed_smycka, daemon=True).start()
     threading.Thread(target=ukoly_slozka, daemon=True).start()
     threading.Thread(target=fotky_fronta, daemon=True).start()
+    try:   # rozměry zadané ve skladu dřív čekaly v seznamu „K zápisu“ – teď je zapíše pomocník
+        for r_ in q("SELECT id, product, user FROM pending WHERE done=0 AND kind='rozmery'"):
+            if rozmery_do_shoptetu(r_["product"], r_["user"] or "sklad"):
+                ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), r_["id"]))
+    except Exception as e:  # noqa
+        print("Rozměry do Shoptetu:", e)
     ukoly_export()
     print(f"Sklad DANAPO běží na portu {PORT}, data: {DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
