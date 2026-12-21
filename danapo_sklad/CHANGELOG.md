@@ -1,3 +1,6 @@
+## 0.18.7
+- Karta: změna „Stav zboží“ nastaví v Shoptetu i příznak – „nové…“ → Nové (custom1), „použité…“ → Použité (custom2); ostatní příznaky zůstanou. Zapisuje pomocník přes Shoptet MCP.
+
 ## 0.18.6
 - Oprava chyby „unsupported operand type(s) for -: str and float“ při Nahrát teď (čísla z dat se převádějí bezpečně).
 

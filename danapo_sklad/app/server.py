@@ -1459,6 +1459,11 @@ class H(BaseHTTPRequestHandler):
                 for k in UPRAVA_NA_ZAPIS:
                     if k in zmeny and zmeny[k] not in (None, ""):
                         zmeny.pop(k)
+                if zmeny.get("condition"):   # stav zboží → příznak Nové (custom1) / Použité (custom2)
+                    st_ = str(zmeny["condition"]).lower()
+                    auto["priznak_stavu"] = "nove" if st_.startswith("nov") else "pouzite" if st_.startswith("pou") else None
+                    if not auto["priznak_stavu"]:
+                        auto.pop("priznak_stavu")
                 if auto and p.get("guid"):
                     zapis_pozadavek(code, auto, user)
                 if not zmeny:
