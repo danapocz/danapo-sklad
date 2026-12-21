@@ -2682,10 +2682,39 @@ def ukoly_post(h, path, d, user):
 
 
 
+def fotky_fronta():
+    """Úpravy fotek pro pomocníka (fotka.py zadá práci do /share/danapo_sklad/fotky/fronta)."""
+    fr = os.path.join(SHARE, "fotky", "fronta")
+    os.makedirs(fr, exist_ok=True)
+    while True:
+        try:
+            for fn in sorted(os.listdir(fr)):
+                if not fn.endswith(".json"):
+                    continue
+                p = os.path.join(fr, fn)
+                try:
+                    with open(p, encoding="utf-8") as f:
+                        z = json.load(f)
+                    out = os.path.abspath(z["out"])
+                    if not out.startswith(os.path.abspath(os.path.join(SHARE, "fotky", "nahled")) + os.sep) or not out.lower().endswith((".jpg", ".jpeg")):
+                        raise ValueError("výstup musí být .jpg ve /share/danapo_sklad/fotky/nahled")
+                    import fotka_text
+                    fotka_text.udelej(z["zdroj"], z["text"], out, z.get("pozice", "dole"))
+                    os.remove(p)
+                except Exception as e:  # noqa
+                    with open(p[:-5] + ".chyba", "w", encoding="utf-8") as f:
+                        f.write(str(e))
+                    os.replace(p, p + ".chybna")
+        except Exception as e:  # noqa
+            print("Fronta fotek:", e)
+        time.sleep(2)
+
+
 if __name__ == "__main__":
     threading.Thread(target=background, daemon=True).start()
     threading.Thread(target=feed_smycka, daemon=True).start()
     threading.Thread(target=ukoly_slozka, daemon=True).start()
+    threading.Thread(target=fotky_fronta, daemon=True).start()
     ukoly_export()
     print(f"Sklad DANAPO běží na portu {PORT}, data: {DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

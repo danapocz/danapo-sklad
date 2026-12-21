@@ -7,7 +7,7 @@ Aplikace Sklad ukládá požadavky do `/share/danapo_sklad/pozadavky`, pomocník
 ```
 mkdir -p /share/danapo_sklad/pomocnik
 cd /share/danapo_sklad/pomocnik
-for f in pomocnik.sh vytahni_json.py pravidla_karet.md fotka.py DejaVuSans-Bold.ttf; do
+for f in pomocnik.sh vytahni_json.py pravidla_karet.md fotka.py; do
   curl -fsSL -o $f https://raw.githubusercontent.com/danapocz/danapo-sklad/main/pomocnik/$f
 done
 chmod +x pomocnik.sh

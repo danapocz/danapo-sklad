@@ -1,3 +1,7 @@
+## 0.18.9
+- Úpravu fotek (kopie s textem) dělá přímo doplněk Sklad DANAPO – má v sobě knihovnu Pillow a písmo. Pomocník (fotka.py) jen zadá práci do /share/danapo_sklad/fotky/fronta a počká na výsledek; nic se v Claude Code neinstaluje.
+- Výstup fotky jen do /share/danapo_sklad/fotky/nahled (.jpg).
+
 ## 0.18.8
 - Claude na kartě umí fotky: na požádání udělá kopii fotky s textem (např. „ILUSTRAČNÍ FOTO / cena za 1 ks“), v návrhu ukáže náhled ke schválení a po schválení ji nahraje na kartu jako další fotku (původní zůstane). Pomocník: nový skript fotka.py + písmo, povolený zápis fotek.
 
