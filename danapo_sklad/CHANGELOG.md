@@ -1,3 +1,6 @@
+## 0.19.6
+- „Načíst teď z exportu“: když už načítání běží na pozadí, aplikace to napíše (dřív ukázala „Načteno – řádků.“).
+
 ## 0.19.5
 - Nová karta: celý popis od Clauda se uloží i do aplikace (dřív se na kartě neukázal, dokud ho nepřinesl export).
 - Nová karta: Claude při dohledání navrhne i související a podobné produkty; ve formuláři nové karty jdou upravit a po založení na shopu se zapíšou nočním importem.

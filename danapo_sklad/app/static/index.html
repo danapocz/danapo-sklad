@@ -1215,7 +1215,7 @@ async function upload(){
   msg('Nahrávám…','warn');
   try{ const r=await api('api/import',await f.arrayBuffer(),true); msg(`Načteno ${fmt(r.radku)} řádků`+(r.bedny_nezarazene?`, beden nezařazených ze Shoptetu: ${r.bedny_nezarazene}`:'')+'.'+(r.sloupce_pozice?'':' Pozor: v exportu chybí sloupec stockLocation (pozice).'),r.sloupce_pozice?'ok':'warn'); VIEWS.nastaveni(); }catch(e){msg(esc(e.message),'bad')}
 }
-async function fromUrl(){ msg('Načítám…','warn'); try{const r=await api('api/import_url',{}); msg(`Načteno ${fmt(r.radku)} řádků`+(r.bedny_nezarazene?`, beden nezařazených ze Shoptetu: ${r.bedny_nezarazene}`:'')+'.');VIEWS.nastaveni();}catch(e){msg(esc(e.message),'bad')} }
+async function fromUrl(){ msg('Načítám…','warn'); try{const r=await api('api/import_url',{}); if(r.preskoceno){ msg('⏳ Export se právě načítá na pozadí ('+esc(r.preskoceno)+'). Za pár minut obnov stránku – „Poslední import“ ukáže nový čas.','warn'); return; } msg(`Načteno ${fmt(r.radku)} řádků`+(r.bedny_nezarazene?`, beden nezařazených ze Shoptetu: ${r.bedny_nezarazene}`:'')+'.');VIEWS.nastaveni();}catch(e){msg(esc(e.message),'bad')} }
 
 document.addEventListener('click',e=>{ if(window.getSelection().toString()) return; if(e.target.closest('#dlg,#lb')) return; if(!e.target.closest('input,select,textarea,button,a,.code,.var,.mut,td')) setTimeout(focusScan,50); });
 go('home');
