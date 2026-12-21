@@ -1,3 +1,7 @@
+## 0.19.0
+- Velké štítky (např. 10×15 cm na krabice): čárový kód, velké číslo kódu a vlastní text s diakritikou. Na kartě tlačítko „🖨 Velký štítek“, v Nastavení se pro každé zařízení vybere tiskárna na malé i velké štítky.
+- Tiskárny sdílené z Windows (Služba tisku LPD, např. Zebra LP 2844 na USB) a jazyk EPL.
+
 ## 0.18.9
 - Úpravu fotek (kopie s textem) dělá přímo doplněk Sklad DANAPO – má v sobě knihovnu Pillow a písmo. Pomocník (fotka.py) jen zadá práci do /share/danapo_sklad/fotky/fronta a počká na výsledek; nic se v Claude Code neinstaluje.
 - Výstup fotky jen do /share/danapo_sklad/fotky/nahled (.jpg).

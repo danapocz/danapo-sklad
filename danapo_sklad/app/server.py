@@ -122,6 +122,10 @@ CON.execute("CREATE TABLE IF NOT EXISTS tiskarny(id INTEGER PRIMARY KEY AUTOINCR
 if "druh" not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
     CON.execute("ALTER TABLE tiskarny ADD COLUMN druh TEXT DEFAULT 'zbozi'")
     CON.commit()
+for _c, _t in (("jazyk", "TEXT DEFAULT 'zpl'"), ("spojeni", "TEXT DEFAULT 'raw'"), ("fronta", "TEXT")):
+    if _c not in [r[1] for r in CON.execute("PRAGMA table_info(tiskarny)")]:
+        CON.execute(f"ALTER TABLE tiskarny ADD COLUMN {_c} {_t}")
+CON.commit()
 CTX = threading.local()   # účet HA aktuálního požadavku (pro historii)
 if "kind" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("ALTER TABLE pending ADD COLUMN kind TEXT DEFAULT 'presun'")
@@ -1226,16 +1230,26 @@ class H(BaseHTTPRequestHandler):
                     ip = (d.get("ip") or "").strip()
                     if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
                         return self.err("Zadej IP adresu tiskárny, např. 10.0.2.254")
-                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm,druh) VALUES(?,?,?,?,?,?,?)",
-                       ((d.get("nazev") or ip).strip(), ip, int(d.get("port") or 9100), int(d.get("dpi") or 203),
-                        float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20), d.get("druh") or "zbozi"))
+                    spoj = "lpd" if d.get("spojeni") == "lpd" else "raw"
+                    fronta = re.sub(r"[^\w.-]", "", d.get("fronta") or "")
+                    if spoj == "lpd" and not fronta:
+                        return self.err("U tiskárny sdílené z Windows (LPD) zadej název sdílení, např. ZEBRA2844")
+                    ex("INSERT INTO tiskarny(nazev,ip,port,dpi,sirka_mm,vyska_mm,druh,jazyk,spojeni,fronta) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       ((d.get("nazev") or ip).strip(), ip, 515 if spoj == "lpd" else int(d.get("port") or 9100), int(d.get("dpi") or 203),
+                        float(d.get("sirka_mm") or 40), float(d.get("vyska_mm") or 20), d.get("druh") or "zbozi",
+                        "epl" if d.get("jazyk") == "epl" else "zpl", spoj, fronta))
                 return self.send(q("SELECT * FROM tiskarny ORDER BY nazev"))
             if path == "/api/tisk":
                 t = q1("SELECT * FROM tiskarny WHERE id=?", (int(d.get("tiskarna") or 0),))
                 if not t:
                     return self.err("Vyber tiskárnu (Nastavení → Tiskárny)")
                 kody = d.get("kody") or [{"code": d.get("code"), "ks": d.get("ks", 1)}]
-                zpl = "".join(zpl_stitek(k["code"], k.get("ks", 1), t["dpi"], t["sirka_mm"], t["vyska_mm"]) for k in kody if k.get("code"))
+                if d.get("velky") or t.get("druh") == "velke":
+                    zpl = b"".join(velky_stitek(k["code"], d.get("text", ""), k.get("ks", 1), t) for k in kody if k.get("code"))
+                elif t.get("jazyk") == "epl":
+                    zpl = b"".join(epl_stitek(k["code"], k.get("ks", 1), t) for k in kody if k.get("code"))
+                else:
+                    zpl = "".join(zpl_stitek(k["code"], k.get("ks", 1), t["dpi"], t["sirka_mm"], t["vyska_mm"]) for k in kody if k.get("code"))
                 try:
                     tisk(t["id"], zpl)
                 except OSError as e:
@@ -2052,9 +2066,125 @@ def tisk(tiskarna_id, zpl):
     t = q1("SELECT * FROM tiskarny WHERE id=?", (int(tiskarna_id),))
     if not t:
         raise ValueError("Tiskárna nenalezena")
-    with socket.create_connection((t["ip"], int(t["port"] or 9100)), timeout=6) as sck:
-        sck.sendall(zpl.encode("utf-8"))
+    data = zpl if isinstance(zpl, bytes) else zpl.encode("utf-8")
+    if t.get("spojeni") == "lpd":
+        lpd_tisk(t["ip"], t.get("fronta") or "", data, int(t["port"] or 515))
+    else:
+        with socket.create_connection((t["ip"], int(t["port"] or 9100)), timeout=6) as sck:
+            sck.sendall(data)
     return t
+
+
+def lpd_tisk(ip, fronta, data, port=515):
+    """Tisk na tiskárnu sdílenou z Windows (Služba tisku LPD) – data jdou „raw“ (řídicí znak l)."""
+    import random
+    job = f"{random.randint(0, 999):03d}"
+    host = "skladdanapo"
+    ctl = f"H{host}\nPsklad\nJstitek\nldfA{job}{host}\nUdfA{job}{host}\nNstitek\n".encode()
+
+    def ack(s_, co):
+        r = s_.recv(1)
+        if r != b"\x00":
+            raise OSError(f"LPD odmítl ({co}) – zkontroluj název sdílení tiskárny a že běží Služba tisku LPD")
+    with socket.create_connection((ip, port), timeout=10) as s_:
+        s_.sendall(b"\x02" + fronta.encode() + b"\n"); ack(s_, "fronta " + fronta)
+        s_.sendall(f"\x02{len(ctl)} cfA{job}{host}\n".encode()); ack(s_, "řídicí soubor")
+        s_.sendall(ctl + b"\x00"); ack(s_, "řídicí data")
+        s_.sendall(f"\x03{len(data)} dfA{job}{host}\n".encode()); ack(s_, "datový soubor")
+        s_.sendall(data + b"\x00"); ack(s_, "data")
+
+
+def _bitmapa_epl(x, y, img):
+    """Pillow obrázek (L) → příkaz EPL GW (1 = bílá, 0 = černá)."""
+    img = img.convert("1")
+    w, h = img.size
+    wb = (w + 7) // 8
+    px = img.load()
+    out = bytearray()
+    for yy in range(h):
+        for bx in range(wb):
+            b = 0
+            for k in range(8):
+                xx = bx * 8 + k
+                bila = xx >= w or px[xx, yy] != 0
+                b = (b << 1) | (1 if bila else 0)
+            out.append(b)
+    return f"GW{x},{y},{wb},{h},".encode() + bytes(out) + b"\n"
+
+
+def _text_obrazek(radky, sirka, max_fs, min_fs=18, max_vyska=None):
+    """Vykreslí řádky textu (s diakritikou) do bitmapy dané šířky; text zalomí a zmenší, aby se vešel."""
+    from PIL import Image, ImageDraw
+    import fotka_text
+    fs = max_fs
+    while True:
+        font = fotka_text._font(fs)
+        d0 = ImageDraw.Draw(Image.new("L", (10, 10)))
+        out = []
+        for r in radky:
+            slova, akt = r.split(), ""
+            for sl in slova:
+                zk = (akt + " " + sl).strip()
+                if d0.textlength(zk, font=font) <= sirka or not akt:
+                    akt = zk
+                else:
+                    out.append(akt); akt = sl
+            out.append(akt)
+        lh = int(fs * 1.22)
+        if not max_vyska or lh * len(out) <= max_vyska or fs <= min_fs:
+            break
+        fs -= 2
+    img = Image.new("L", (sirka, max(1, lh * len(out))), 255)
+    d = ImageDraw.Draw(img)
+    for i, r in enumerate(out):
+        tw = d.textlength(r, font=font)
+        d.text(((sirka - tw) / 2, i * lh), r, font=font, fill=0)
+    return img
+
+
+def epl_stitek(code, ks, t):
+    """Malý štítek pro tiskárny EPL (např. Zebra LP 2844)."""
+    dpm = (t.get("dpi") or 203) / 25.4
+    W, H = int(t["sirka_mm"] * dpm), int(t["vyska_mm"] * dpm)
+    code = re.sub(r'["\\]', "", code)
+    bar_h = int(H * 0.5)
+    img = _text_obrazek([code], W - 10, int(H * 0.3), max_vyska=int(H * 0.36))
+    return (f"\nN\nq{W}\nQ{H},24\nB{max(0, W // 2 - 110)},{int(H*0.06)},0,1,2,4,{bar_h},N,\"{code}\"\n").encode() + \
+        _bitmapa_epl(5, int(H * 0.06) + bar_h + 6, img) + f"P{max(1, int(ks))}\n".encode()
+
+
+def velky_stitek(code, text, ks, t):
+    """Velký štítek (např. 100×150 mm): čárový kód, velké číslo kódu a vlastní text (co je v krabici)."""
+    p = product_row(code) or {}
+    text = (text or "").strip() or (p.get("name") or "")
+    dpm = (t.get("dpi") or 203) / 25.4
+    W, H = int((t.get("sirka_mm") or 100) * dpm), int((t.get("vyska_mm") or 150) * dpm)
+    m = int(4 * dpm)
+    code_c = re.sub(r'["\\^~]', "", code)
+    bar_h = int(H * 0.22)
+    cislo = _text_obrazek([code_c], W - 2 * m, int(H * 0.13), max_vyska=int(H * 0.15))
+    yb = m
+    yc = yb + bar_h + int(2 * dpm)
+    yt = yc + cislo.size[1] + int(4 * dpm)
+    popis = _text_obrazek([r for r in text.splitlines() if r.strip()] or [" "], W - 2 * m, int(H * 0.065),
+                          max_vyska=H - yt - m)
+    if t.get("jazyk") == "epl":
+        nb = 4 if len(code_c) <= 8 else 3
+        bw = (len(code_c) * 11 + 35) * nb
+        return (f"\nN\nq{W}\nQ{H},24\nB{max(m, (W - bw) // 2)},{yb},0,1,{nb},{nb*2},{bar_h},N,\"{code_c}\"\n").encode() + \
+            _bitmapa_epl(m, yc, cislo) + _bitmapa_epl(m, yt, popis) + f"P{max(1, int(ks))}\n".encode()
+    # ZPL (síťové Zebry) – text jako grafika kvůli diakritice
+    def gf(x, y, img):
+        img = img.convert("1"); w, h = img.size; wb = (w + 7) // 8; px = img.load(); hx = []
+        for yy in range(h):
+            row = 0
+            bits = []
+            for xx in range(wb * 8):
+                bits.append("1" if xx < w and px[xx, yy] == 0 else "0")
+            hx.append("".join(f"{int(''.join(bits[i:i+8]), 2):02X}" for i in range(0, len(bits), 8)))
+        return f"^FO{x},{y}^GFA,{wb*h},{wb*h},{wb},{''.join(hx)}^FS"
+    return (f"^XA^CI28^PW{W}^LL{H}^LH0,0^FO{m},{yb}^BY4^BCN,{bar_h},N,N,N,A^FD{code_c}^FS"
+            + gf(m, yc, cislo) + gf(m, yt, popis) + f"^PQ{max(1, int(ks))}^XZ").encode()
 
 
 
