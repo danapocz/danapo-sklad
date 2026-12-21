@@ -1,3 +1,6 @@
+## 0.19.2
+- Oprava: kódy nových karet zase z řady 100001… (starý kód 943695 ze Shoptetu řadu posunul na 943696). Obsazená čísla se přeskočí.
+
 ## 0.19.1
 - Velké štítky na šířku: u tiskárny volba Orientace (na výšku / na šířku / na šířku otočeně), jde změnit i u přidané tiskárny.
 - Štítky beden a polic: v detailu bedny „🖨 Štítek bedny“, v regálu „🖨 Štítky celého regálu“. Čárový kód BX:… / PL:…, velký kód místa a popis (Sklad B · 1. patro · regál 5 · police C · bedna 4).

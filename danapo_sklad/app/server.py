@@ -1978,13 +1978,21 @@ def ai_seznam(code):
 def dalsi_kod():
     """Další volné číslo z řady aplikace (od 100001)."""
     with LOCK:
+        # řada aplikace 100001–899999; staré kódy ze Shoptetu mimo řadu (např. 943695) ji nesmí posunout
+        pouzite = set()
         mx = PRVNI_KOD - 1
         for (c,) in CON.execute("SELECT code FROM products"):
             base = (c or "").split("/")[0]
-            if base.isdigit() and len(base) == 6:
-                mx = max(mx, int(base))
+            if base.isdigit():
+                pouzite.add(int(base))
+                if PRVNI_KOD <= int(base) <= 899999:
+                    mx = max(mx, int(base))
         last = int((q1("SELECT v FROM meta WHERE k='posledni_kod'") or {}).get("v") or 0)
+        if last > 899999:
+            last = 0
         n = max(mx, last) + 1
+        while n in pouzite:
+            n += 1
         CON.execute("INSERT OR REPLACE INTO meta VALUES('posledni_kod',?)", (str(n),))
         CON.commit()
     return str(n)
