@@ -877,6 +877,10 @@ class H(BaseHTTPRequestHandler):
         path = u.path
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         try:
+            if path.startswith("/api/rezervace"):
+                r_ = rez_get(self, path, qs)
+                if r_ is not None:
+                    return r_
             if path.startswith("/api/ukol"):
                 r_ = ukoly_get(self, path, qs)
                 if r_ is not None:
@@ -1083,6 +1087,10 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/import_url":
                 return self.send(import_url(vynutit=True))
             d = {} if path == "/api/foto" else self.jbody()
+            if path.startswith("/api/rezervace"):
+                r_ = rez_post(self, path, d, user)
+                if r_ is not None:
+                    return r_
             if path.startswith("/api/ukol"):
                 r_ = ukoly_post(self, path, d, user)
                 if r_ is not None:
@@ -2268,7 +2276,7 @@ def popis_mista(code):
 # ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
-FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena")
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet")
 FEED_CASY = "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
@@ -2931,6 +2939,184 @@ def fotky_fronta():
         except Exception as e:  # noqa
             print("Fronta fotek:", e)
         time.sleep(2)
+
+
+# ---------------------------------------------------------------- rezervace a předobjednávky (bedna Objednávky)
+CON.executescript("""
+CREATE TABLE IF NOT EXISTS rezervace(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, zakaznik TEXT, telefon TEXT,
+  poznamka TEXT, termin TEXT, stav TEXT DEFAULT 'otevrena', konec_ts TEXT, konec_user TEXT, doklad TEXT);
+CREATE TABLE IF NOT EXISTS rezervace_polozky(id INTEGER PRIMARY KEY AUTOINCREMENT, rez INTEGER, product TEXT, ks REAL,
+  stav TEXT, odkud TEXT, sklad TEXT, nachystano INTEGER DEFAULT 0, ts TEXT, user TEXT);
+""")
+CON.commit()
+REZ_BEDNA = "Objednávky"
+
+
+def rez_detail(rid):
+    r = q1("SELECT * FROM rezervace WHERE id=?", (rid,))
+    if not r:
+        return None
+    r["polozky"] = q("SELECT * FROM rezervace_polozky WHERE rez=? ORDER BY id", (rid,))
+    for it in r["polozky"]:
+        p = product_row(it["product"]) or {}
+        it["nazev"] = p.get("name") or ""
+        it["variant"] = p.get("variant") or ""
+        it["img"] = p.get("img") or ""
+        if it["stav"] == "ceka":
+            it["skladem"] = rez_volne(it["product"])
+    return r
+
+
+def rez_nezapsano(code):
+    """Rezervované kusy, které Shoptet (a tím export) ještě nezná – aby se stejný kus nerezervoval dvakrát."""
+    r = q1("SELECT COALESCE(SUM(CASE WHEN kind='rezervace' THEN qty ELSE -qty END),0) n FROM pending "
+           "WHERE done=0 AND product=? AND kind IN ('rezervace','rezervace_zpet')", (code,))
+    return float((r or {}).get("n") or 0)
+
+
+def rez_volne(code):
+    return max(0.0, mista_zbozi(code, 1, {})["skladem"] - rez_nezapsano(code))
+
+
+def _rez_odecti(it, user):
+    """Rezervovat kusy: odečíst ze skladu (aplikace i Shoptet přes feed). Vrací místo, odkud vzít."""
+    code, ks = it["product"], float(it["ks"])
+    m = mista_zbozi(code, ks, {})
+    volne = max(0.0, m["skladem"] - rez_nezapsano(code))
+    if volne < ks:
+        raise ValueError(f"{code}: volných jen {fmt_ks(volne)} ks")
+    plan = m["plan"][0]["box"] if m["plan"] else ((m["doma_mista"] or [{}])[0].get("box") or first_loc(m.get("loc_shoptet")) or "")
+    p = product_row(code) or {}
+    if plan.startswith("N-") and (p.get("st_unsorted") or 0) >= ks:
+        sklad = SKLAD_NEZARAZENE
+    elif (p.get("st_p1") or 0) >= ks or (p.get("st_p2") or 0) < ks:
+        sklad = SKLAD_P1
+    else:
+        sklad = "Pozice 2"
+    if q1("SELECT 1 FROM box_items WHERE box=? AND product=?", (plan, code)):
+        add_qty(plan, code, -ks)
+    hid = log(user, "rezervace", code, ks, plan, REZ_BEDNA, f"rezervace #{it['rez']}")
+    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+       (now(), user, code, ks, sklad, "", "", hid, "rezervace", plan, REZ_BEDNA))
+    ex("UPDATE rezervace_polozky SET stav='rezervovano', odkud=?, sklad=?, ts=?, user=? WHERE id=?", (plan, sklad, now(), user, it["id"]))
+
+
+def _rez_vrat(it, user, kam=None):
+    """Vrátit rezervované kusy do skladu (zrušení / výdej přes objednávku v Shoptetu)."""
+    code, ks = it["product"], float(it["ks"])
+    kam = kam or it.get("odkud") or ""
+    if kam and q1("SELECT 1 FROM boxes WHERE code=?", (kam,)):
+        add_qty(kam, code, ks)
+    hid = log(user, "rezervace_zpet", code, ks, REZ_BEDNA, kam, f"rezervace #{it['rez']}")
+    ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,history_id,kind,src_box,dst_box) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+       (now(), user, code, ks, "", it.get("sklad") or SKLAD_P1, "", hid, "rezervace_zpet", REZ_BEDNA, kam))
+
+
+def fmt_ks(x):
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+REZ_FILTRY = {
+    "nachystat": "r.stav='otevrena' AND EXISTS(SELECT 1 FROM rezervace_polozky i WHERE i.rez=r.id AND i.stav='rezervovano' AND i.nachystano=0)",
+    "objednavky": "r.stav='otevrena' AND EXISTS(SELECT 1 FROM rezervace_polozky i WHERE i.rez=r.id AND i.nachystano=1)",
+    "ceka": "r.stav='otevrena' AND EXISTS(SELECT 1 FROM rezervace_polozky i WHERE i.rez=r.id AND i.stav='ceka')",
+    "hotove": "r.stav IN ('vydano','zruseno')",
+}
+
+
+def rez_get(h, path, qs):
+    if path == "/api/rezervace":
+        f = qs.get("f") or "nachystat"
+        rows = q(f"SELECT r.* FROM rezervace r WHERE {REZ_FILTRY.get(f, REZ_FILTRY['nachystat'])} ORDER BY r.id DESC LIMIT 300")
+        for r in rows:
+            r["polozky"] = q("SELECT product, ks, stav, nachystano, odkud FROM rezervace_polozky WHERE rez=?", (r["id"],))
+            for it in r["polozky"]:
+                it["nazev"] = (product_row(it["product"]) or {}).get("name") or ""
+        return h.send(rows)
+    if path == "/api/rezervace/volne":
+        return h.send({"volne": rez_volne((qs.get("code") or "").strip())})
+    if path == "/api/rezervace/pocty":
+        return h.send({k: q1(f"SELECT COUNT(*) n FROM rezervace r WHERE {w}")["n"] for k, w in REZ_FILTRY.items() if k != "hotove"})
+    if path == "/api/rezervace/detail":
+        r = rez_detail(int(qs.get("id") or 0))
+        return h.send(r) if r else h.err("Rezervace nenalezena", 404)
+    if path == "/api/rezervace/kod":   # otevřené rezervace daného zboží (karta, příjem)
+        k = (qs.get("code") or "").strip()
+        return h.send(q("SELECT r.id, r.zakaznik, i.ks, i.stav, i.product FROM rezervace r JOIN rezervace_polozky i ON i.rez=r.id "
+                        "WHERE r.stav='otevrena' AND (i.product=? OR i.product LIKE ?)", (k, k.split("/")[0] + "/%")))
+    return None
+
+
+def rez_post(h, path, d, user):
+    if path == "/api/rezervace/nova":
+        zak = (d.get("zakaznik") or "").strip()
+        pol = [x for x in (d.get("polozky") or []) if (x.get("product") or "").strip() and float(x.get("ks") or 0) > 0]
+        if not zak:
+            return h.err("Napiš jméno zákazníka")
+        if not pol:
+            return h.err("Přidej aspoň jednu položku")
+        for x in pol:
+            if not product_row(x["product"].strip()):
+                return h.err(f"Zboží {x['product']} nenalezeno")
+        rid = ex("INSERT INTO rezervace(ts,user,zakaznik,telefon,poznamka,termin,stav) VALUES(?,?,?,?,?,?,'otevrena')",
+                 (now(), user, zak, d.get("telefon", ""), d.get("poznamka", ""), d.get("termin", "")))
+        out = []
+        for x in pol:
+            iid = ex("INSERT INTO rezervace_polozky(rez,product,ks,stav,ts,user) VALUES(?,?,?,?,?,?)",
+                     (rid, x["product"].strip(), float(x["ks"]), "ceka", now(), user))
+            it = q1("SELECT * FROM rezervace_polozky WHERE id=?", (iid,))
+            try:
+                _rez_odecti(it, user)
+                out.append(f"{it['product']}: rezervováno")
+            except ValueError:
+                out.append(f"{it['product']}: čeká na zboží")
+        log(user, "rezervace", "", 0, "", "", f"#{rid} {zak}: " + "; ".join(out))
+        return h.send({"ok": True, "id": rid, "vysledek": out})
+    if path == "/api/rezervace/rezervovat":   # předobjednávka → zboží už je
+        it = q1("SELECT * FROM rezervace_polozky WHERE id=?", (int(d["id"]),))
+        if not it or it["stav"] != "ceka":
+            return h.err("Položka nečeká na zboží")
+        _rez_odecti(it, user)
+        return h.send(rez_detail(it["rez"]))
+    if path == "/api/rezervace/nachystano":
+        it = q1("SELECT * FROM rezervace_polozky WHERE id=?", (int(d["id"]),))
+        if not it or it["stav"] != "rezervovano":
+            return h.err("Položka není rezervovaná")
+        ex("UPDATE rezervace_polozky SET nachystano=?, ts=?, user=? WHERE id=?", (0 if d.get("zpet") else 1, now(), user, it["id"]))
+        log(user, "rezervace_nachystano", it["product"], it["ks"], it["odkud"] or "", REZ_BEDNA, f"rezervace #{it['rez']}")
+        return h.send(rez_detail(it["rez"]))
+    if path == "/api/rezervace/upravit":
+        rid = int(d["id"])
+        for k in ("zakaznik", "telefon", "poznamka", "termin"):
+            if k in d:
+                ex(f"UPDATE rezervace SET {k}=? WHERE id=?", (d[k], rid))
+        return h.send(rez_detail(rid))
+    if path == "/api/rezervace/vydano":
+        r = rez_detail(int(d["id"]))
+        if not r or r["stav"] != "otevrena":
+            return h.err("Rezervace není otevřená")
+        doklad = d.get("doklad") or "vydej"
+        for it in r["polozky"]:
+            if it["stav"] == "rezervovano" and doklad == "objednavka":
+                _rez_vrat(it, user)   # objednávka v Shoptetu odečte sama – vrátit, ať se neodečte dvakrát
+            if it["stav"] == "ceka":
+                ex("UPDATE rezervace_polozky SET stav='zruseno' WHERE id=?", (it["id"],))
+        ex("UPDATE rezervace SET stav='vydano', konec_ts=?, konec_user=?, doklad=? WHERE id=?", (now(), user, doklad, r["id"]))
+        log(user, "rezervace_vydano", "", 0, REZ_BEDNA, "", f"#{r['id']} {r['zakaznik']} ({doklad})")
+        return h.send(rez_detail(r["id"]))
+    if path == "/api/rezervace/zrusit":
+        r = rez_detail(int(d["id"]))
+        if not r or r["stav"] != "otevrena":
+            return h.err("Rezervace není otevřená")
+        for it in r["polozky"]:
+            if it["stav"] == "rezervovano":
+                _rez_vrat(it, user, (d.get("kam") or {}).get(str(it["id"])))
+            ex("UPDATE rezervace_polozky SET stav='zruseno' WHERE id=?", (it["id"],))
+        ex("UPDATE rezervace SET stav='zruseno', konec_ts=?, konec_user=? WHERE id=?", (now(), user, r["id"]))
+        log(user, "rezervace_zrusena", "", 0, "", "", f"#{r['id']} {r['zakaznik']}")
+        return h.send(rez_detail(r["id"]))
+    return None
+
 
 
 if __name__ == "__main__":

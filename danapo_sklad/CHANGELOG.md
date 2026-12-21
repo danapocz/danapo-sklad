@@ -1,3 +1,10 @@
+## 0.20.0
+- Nová karta **🛒 Rezervace** (rezervace a předobjednávky pro zákazníky, bedna Objednávky): záložky K nachystání / V bedně Objednávky / Čeká na zboží / Vydané–zrušené, počet k nachystání v menu.
+- Nová rezervace z menu nebo z karty („🛒 Rezervovat pro zákazníka“): zákazník, telefon, poznámka, termín (nepovinný), zboží skenem. Co je volné, se hned odečte ze skladu (aplikace + Shoptet přes automatický přenos); co není, čeká jako předobjednávka.
+- Nachystání: aplikace řekne, odkud vzít; sken kusu = „v bedně Objednávky“.
+- Vydáno zákazníkovi / Vydáno – zakládám objednávku v Shoptetu (kusy se vrátí, odečte je objednávka) / Zrušit (kusy se vrátí na původní místo).
+- Při naskladnění a příjmu aplikace ohlásí, když na zboží čeká zákazník; karta ukazuje své rezervace.
+
 ## 0.19.8
 - Karta: Dostupnost (skladem) a Dostupnost při vyprodání (Skladem / Vyprodáno / Momentálně nedostupné / Objednáno / Na dotaz). Nová karta má výchozí Skladem / Vyprodáno. Změnu zapíše pomocník do všech variant karty.
 - Pokud export obsahuje sloupce dostupnosti, aplikace je načte.
