@@ -1,3 +1,6 @@
+## 0.19.3
+- Karta: fotky jdou přidat i u karty, která čeká na založení na shopu (klik na 📷 v místě fotky nebo tlačítko „📷 Přidat fotky“). Na mobilu jde vybrat fotku z galerie i foťák.
+
 ## 0.19.2
 - Oprava: kódy nových karet zase z řady 100001… (starý kód 943695 ze Shoptetu řadu posunul na 943696). Obsazená čísla se přeskočí.
 

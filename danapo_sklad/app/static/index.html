@@ -580,6 +580,8 @@ async karta(arg){
   const imgs=novy?[]:(p.images||[]);
   const fkod=novy?F.tmp_id:(code||'').split('/')[0];
   const nove=novy?(window._fotkyNove||[]):(p.fotky_nove||[]);
+  const lzeFoto=edit||!p.guid;   // nová karta nebo karta, která ještě není na shopu
+  const fotoInp=`<input type="file" accept="image/*" multiple style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')">`;
   const stock=v=>[['P1',v.st_p1,v.loc_p1],['P2',v.st_p2,v.loc_p2],['Nezař.',v.st_unsorted,v.loc_un]].filter(x=>x[1]||x[2]).map(x=>`${x[0]} <b>${fmt(x[1])}</b>${x[2]?' ('+esc(x[2])+')':''}`).join(' · ')||'0 ks';
   const back=(window._hist.length>1)?`<button class="btn small sec" onclick="zpet()">‹ Zpět</button> `:'';
   let h=`${back}${!novy?`<span class="mut">✎ Klikni na údaj a přepiš ho, pak dole „Uložit změny“.</span>`:''}
@@ -597,13 +599,13 @@ async karta(arg){
   const visTxt=v=>({'1':'Viditelný','0':'Skrytý','visible':'Viditelný','hidden':'Skrytý','blocked':'Skrytý, nelze objednat','cashDeskOnly':'Jen na pokladně','detailOnly':'Jen přes odkaz'})[String(v)]||v;
   h+=`<div class="sec2" ${novy?'':'style="border:0;margin:0;padding:0"'}><div class="khead">
      <div class="gal2">${fotky.length?`<img class="main" id="galMain" src="${esc(fotky[0].u)}" onclick="lb(this.src,'')">
-       ${fotky.length>1||edit?`<div class="th2">${fotky.map((x,i)=>`<span class="tw"><img src="${esc(x.u)}" loading="lazy" class="${i?'':'act'}" onclick="galSel(this)">${x.f&&edit?`<b class="del" onclick="smazFoto('${esc(fkod)}','${esc(x.f)}')">✕</b>`:''}</span>`).join('')}</div>`:''}`:'<span class="th big none">📷</span>'}</div>
+       ${fotky.length>1||lzeFoto?`<div class="th2">${fotky.map((x,i)=>`<span class="tw"><img src="${esc(x.u)}" loading="lazy" class="${i?'':'act'}" onclick="galSel(this)">${x.f&&lzeFoto?`<b class="del" onclick="smazFoto('${esc(fkod)}','${esc(x.f)}')">✕</b>`:''}</span>`).join('')}</div>`:''}`:(lzeFoto?`<label class="th big none" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px" title="Přidat fotky">📷<span style="font-size:13px">Přidat fotky</span>${fotoInp}</label>`:'<span class="th big none">📷</span>')}</div>
      <div style="min-width:0">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
        ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
        <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${!novy?`<div class="f"><label>Viditelnost</label><div class="v">${p.visible!=null&&p.visible!==''?esc(visTxt(p.visible)):'–'}</div></div>`:''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${!novy?`<div style="margin-top:8px"><button class="btn small sec" onclick="go('ukolNovy',{karta:'${esc(code)}'})">➕ Úkol k této kartě</button> <span id="kukoly"></span></div>`:''}
-       ${edit?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block">📷 Přidat fotky<input type="file" accept="image/*" multiple capture="environment" style="display:none" onchange="nahrajFotky(this,'${esc(fkod)}')"></label></div>`:''}</div></div></div>`;
+       ${lzeFoto?`<div style="margin-top:8px"><label class="btn small sec" style="display:inline-block;cursor:pointer">📷 Přidat fotky${fotoInp}</label></div>`:''}</div></div></div>`;
   // --- identifikace
   h+=`<div class="sec2"><h3>Identifikace</h3><div class="fgrid">${fld('Výrobce','brand',{list:'dl_vyr'})}${fld('Typové označení (kód značky)','ext_code')}${fld('MPN (číslo dílu)','mpn')}${fld('EAN','ean')}</div></div>`;
   // --- cena
