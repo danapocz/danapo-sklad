@@ -912,7 +912,7 @@ class H(BaseHTTPRequestHandler):
                                       "COALESCE(ean,'')||' '||COALESCE(brand,'')) LIKE ?"] * len(words))
                 exact = qs.get("q", "").strip()
                 return self.send(q(
-                    "SELECT code,name,variant,img,brand,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un FROM products "
+                    "SELECT code,pair_code,name,variant,img,brand,st_unsorted,st_p1,st_p2,loc_p1,loc_p2,loc_un FROM products "
                     f"WHERE {where} ORDER BY (code=? OR ean=?) DESC, (COALESCE(st_p1,0)+COALESCE(st_p2,0)+COALESCE(st_unsorted,0))>0 DESC, "
                     "length(code), code LIMIT 60", (*[f"%{w}%" for w in words], exact, exact)))
             if path in ("/api/mapa", "/api/regal"):

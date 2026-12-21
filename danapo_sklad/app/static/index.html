@@ -119,6 +119,8 @@ textarea.inl.nazev{field-sizing:content;min-height:1.3em;font-size:18px;font-wei
 .ukkarta{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.ukkarta .vyp input{width:100%;box-sizing:border-box;padding:9px;border:1px solid #e0c060;border-radius:6px;background:#fffbe6;font:inherit}.ukkarta .vyp input.ulozeno{border-color:var(--ok);background:var(--okbg)}
 .uktbl td.vyp input.ulozeno{border-color:var(--ok);background:var(--okbg)}
 #side .badge{background:var(--bad);color:#fff;border-radius:99px;padding:0 7px;font-size:12px}#side .badge:empty{display:none}
+.vzsbox{position:absolute;top:100%;left:0;right:0;z-index:30;background:#fff;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);max-height:360px;overflow:auto}
+.vzs{display:flex;gap:8px;align-items:center;padding:6px 8px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--line)}.vzs:hover{background:#eef2ff}.vzs img{width:34px;height:34px;object-fit:contain}
 .inl.chg{background:#fff6d6;border-color:#e0a800}
 #zmbar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#1f2937;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)}
 </style>
@@ -1216,8 +1218,16 @@ function vazAkt(code,k){ const z=((window._ZM||{})[code]||{})[k]; const base=((w
 function vazRender(code){ const box=$('#vazby_box'); if(!box) return;
   box.innerHTML=[['related','Související (doplňky, příslušenství)'],['alternative','Podobné / alternativy']].map(([k,l])=>{ const L=vazAkt(code,k), chg=((window._ZM||{})[code]||{})[k]!==undefined;
     return `<div style="margin:6px 0"><b>${l}</b>${chg?' <span class="pill warn">změna</span>':''}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${L.map(x=>`<span class="chip" style="display:inline-flex;align-items:center;gap:6px">${th({img:x.img,product:x.code,name:x.name||''})}<a href="#" onclick="event.preventDefault();go('karta','${esc(x.code)}')">${esc(x.code)}</a> <span class="mut" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.name||'')}</span> <b style="cursor:pointer" onclick="vazDel('${esc(code)}','${k}','${esc(x.code)}')">✕</b></span>`).join('')||'<span class="mut">–</span>'}</div>
-      <div class="manual" style="margin-top:4px"><input id="vz_${k}" placeholder="kód produktu (nebo naskenuj) + Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();vazAdd('${esc(code)}','${k}',this.value)}"><button class="btn small sec" onclick="vazAdd('${esc(code)}','${k}',$('#vz_${k}').value)">Přidat</button></div></div>`; }).join('')+
+      <div class="manual" style="margin-top:4px"><span style="position:relative;flex:1;display:flex"><input id="vz_${k}" style="flex:1" autocomplete="off" placeholder="napiš název nebo kód (nebo naskenuj)" oninput="vazNaseptej('${esc(code)}','${k}',this)" onkeydown="if(event.key==='Enter'){event.preventDefault();const f=document.querySelector('#vzs_${k} .vzs');if(f&&!/^[\w\/.-]+$/.test(this.value.trim()))f.click();else vazAdd('${esc(code)}','${k}',this.value)}" onblur="setTimeout(()=>{const b=$('#vzs_${k}');if(b)b.innerHTML=''},250)"><div id="vzs_${k}" class="vzsbox"></div></span><button class="btn small sec" onclick="vazAdd('${esc(code)}','${k}',$('#vz_${k}').value)">Přidat</button></div></div>`; }).join('')+
     '<div class="mut">Do Shoptetu se zapíše úplným importem 1× denně (v noci).</div>'; }
+let _vzT=null;
+function vazNaseptej(code,k,el){ clearTimeout(_vzT); const v=el.value.trim(), box=$('#vzs_'+k); if(v.length<2){ box.innerHTML=''; return; }
+  _vzT=setTimeout(async()=>{ let rr=[]; try{ rr=await api('api/search?q='+encodeURIComponent(v)); }catch(e){ return; }
+    const karty=[], vidi=new Set();
+    for(const r of rr){ const c=r.pair_code||r.code; if(vidi.has(c)||c===code||c===String(code).split('/')[0]) continue; vidi.add(c);
+      karty.push({code:c,name:r.name,img:r.img,sk:(+r.st_p1||0)+(+r.st_p2||0)+(+r.st_unsorted||0)}); if(karty.length>=10) break; }
+    box.innerHTML=karty.map(x=>`<div class="vzs" onmousedown="event.preventDefault();vazAdd('${esc(code)}','${k}','${esc(x.code)}');$('#vz_${k}').value='';$('#vzs_${k}').innerHTML=''">
+      ${x.img?`<img src="${esc(x.img)}">`:'<span style="width:34px"></span>'}<span class="code">${esc(x.code)}</span> <span>${esc((x.name||'').slice(0,80))}</span>${x.sk?` <span class="mut">· ${fmt(x.sk)} ks</span>`:''}</div>`).join('')||'<div class="mut" style="padding:6px">Nic nenalezeno.</div>'; },250); }
 async function vazAdd(code,k,v){ v=(v||'').trim(); if(!v) return; let r; try{ r=await api('api/karta?code='+encodeURIComponent(v)); }catch(e){ return msg('Produkt '+esc(v)+' nenalezen.','bad'); }
   const c=r.code===v||!v.includes('/')&&r.code.startsWith(v+'/')?v:r.code; (window._vazInfo=window._vazInfo||{})[c]={code:c,name:r.name,img:r.img};
   const L=vazAkt(code,k).map(x=>x.code); if(L.includes(c)) return msg('Už je v seznamu.'); zm(code,k,[...L,c]); vazRender(code); }

@@ -1,3 +1,6 @@
+## 0.20.5
+- Související / podobné: při psaní názvu (stačí části slov, např. „potenc tesla“) aplikace nabízí odpovídající karty s fotkou a počtem kusů; klik nebo Enter přidá. Kód nebo sken funguje dál.
+
 ## 0.20.4
 - Karta: fotky nahrané v aplikaci se po založení karty na shopu už neukazují vedle fotek ze Shoptetu (byly tam dvakrát).
 
