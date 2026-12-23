@@ -1,6 +1,9 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.21.1
+- Stav zboží se do Shoptetu nezapisuje (pole existuje jen u bazarových produktů) – změna stavu v aplikaci nastaví jen příznak Nové / Použité, žádný ruční řádek.
+
 ## 0.21.0 – méně práce pro pomocníka (šetří limit Clauda)
 - Dostupnost (skladem / při vyprodání) jde denním aktualizačním importem (v Shoptetu zaškrtnout „Dostupnost“ v importu Sklad aplikace).
 - EAN, váha, rozměry, kód výrobce, MPN a stav zboží (použité / rozbalené) jdou nočním úplným importem (v Shoptetu zaškrtnout EAN, Hmotnost, Rozměry, Kód výrobce, Číslo dílu (MPN), Stav zboží v importu Sklad vazby). Rozměry ze skladu taky.

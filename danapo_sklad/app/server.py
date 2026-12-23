@@ -1560,9 +1560,8 @@ class H(BaseHTTPRequestHandler):
                     auto["priznak_stavu"] = "nove" if st_.startswith("nov") else "pouzite" if st_.startswith("pou") else None
                     if not auto["priznak_stavu"]:
                         auto.pop("priznak_stavu")
-                    # pole Stav zboží: použité / rozbalené umí noční import; „nové“ (bez stavu) jen ručně v adminu
-                    if p.get("guid") and STAV_NA_GRADE.get(zmeny["condition"]) and noc_pending(code, {"grade": STAV_NA_GRADE[zmeny["condition"]]}, user):
-                        zmeny.pop("condition")
+                    # pole Stav zboží v Shoptetu se nepoužívá (je jen u bazarových produktů) – stav = jen příznak
+                    zmeny.pop("condition")
                 if auto and p.get("guid"):
                     zapis_pozadavek(code, auto, user)
                 if not zmeny:
