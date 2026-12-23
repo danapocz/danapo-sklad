@@ -975,7 +975,7 @@ class H(BaseHTTPRequestHandler):
                 url = (_meta("gist_url") or "").replace(GIST_SOUBOR, STAV_SOUBOR) if _meta("gist_url") else ""
                 js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stav_ramecek.js"), encoding="utf-8").read()
                 return self.send({"stavy": STAVY_ZBOZI, "texty": stav_texty(), "url": url,
-                                  "kod": "<script>\n" + js.replace("__URL__", url) + "</script>" if url else "",
+                                  "kod": "<script>" + js.strip().replace("__URL__", url) + "</script>" if url else "",
                                   "nahrano": _meta("stav_hash") is not None})
 
             if path == "/api/kategorie":
