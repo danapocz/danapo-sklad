@@ -1,6 +1,9 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.22.4
+- Rámeček: karta s oběma příznaky a bez stavů variant ukáže „NOVÉ I POUŽITÉ“ (dřív nic).
+
 ## 0.22.3
 - Kód rámečku: spouští se až po načtení celé stránky (příznaky se v šabloně doplňují později). Na shopu už vložen a ověřen.
 
