@@ -879,7 +879,7 @@ async fotobox(arg){
     body=D.zaznamy.length?D.zaznamy.map(r=>{const g=r.galerie; const img=(u,o,c)=>`<div style="text-align:center;width:110px"><img src="${esc(u)}" style="width:100px;height:100px;object-fit:cover;border:3px solid ${c};border-radius:6px"><div class="mut" style="font-size:12px">${o}</div></div>`;
       return `<div class="card"><div>${kod(r)} · měření ${esc(r.id)} · ${esc(r.ts)}</div>
        <p class="mut">Výsledná galerie karty. Dokud neověříme chování importu, nic se nenahrazuje: současné fotky zůstanou a nové přibudou na konec.</p>
-       <div style="display:flex;flex-wrap:wrap;gap:8px">${g.stare.map(x=>img(x.url,'zůstane','#bbb')).join('')}${g.nove.map(x=>img(x.url,'přibude','#2e9d44')).join('')}${g.zmizi.map(x=>img(x.url,'zmizí','#d33')).join('')}</div>
+       <div style="display:flex;flex-wrap:wrap;gap:8px">${g.stare.map(x=>img(x.url,'zůstane','#bbb')).join('')}${(g.jine||[]).map(x=>img(x.url,esc(x.osud),'#e6a700')).join('')}${g.nove.map(x=>img(x.url,'přibude','#2e9d44')).join('')}${g.zmizi.map(x=>img(x.url,'zmizí','#d33')).join('')}</div>
        <div style="margin-top:8px;display:flex;gap:6px"><button class="btn small ok" onclick="api('api/fotobox/fotky',{id:'${esc(r.id)}',schvalit:1}).then(()=>go('fotobox','fotky'))">✔ Schválit fotky</button><button class="btn small sec" onclick="if(confirm('Zahodit nové fotky?'))api('api/fotobox/fotky',{id:'${esc(r.id)}'}).then(()=>go('fotobox','fotky'))">✖ Zahodit</button></div>
        <div class="mut" style="margin-top:4px">Schválené fotky zatím do Shoptetu nejdou – čekají na veřejné úložiště.</div></div>`}).join(''):'<div class="card mut">Žádné fotky ke schválení.</div>';
   } else if(f==='noc'){

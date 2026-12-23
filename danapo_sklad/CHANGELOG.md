@@ -1,6 +1,11 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.23.1
+- Fotobox: každé měření má vlastní kopii fotek (podle id) a vlastní archivní podsložku hotovo/<čas>_<soubor>/ – opakované měření se stejnými názvy fotek nic nepřepíše.
+- Fotka novější než soubor s daty (přepsaná dalším měřením) → měření do chyby/.
+- Náhled galerie ukazuje i čekající fotky z jiných měření téže karty (žlutě).
+
 ## 0.23.0 – fotobox (zkušební provoz)
 - Příjem měření z fotoboxu ze složky (výchozí /share/fotobox, NAS): id, kód varianty, hmotnost, rozměry, názvy fotek. Popis v FOTOBOX.md.
 - Menu 📷 Fotobox: měření ke schválení, fotky ke schválení (náhled výsledné galerie – nic se nenahrazuje), chyby, vše.

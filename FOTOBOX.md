@@ -27,7 +27,10 @@ nečitelné do `chyby/` (+ `.chyba.txt`).
 - `kod` – přesný kód varianty ze Shoptetu.
 - výška = svisle na talíři, šířka = delší vodorovná strana, hloubka = kratší (aplikace případně prohodí).
 - chybějící / `null` / `""` / `0` = beze změny (nic se nemaže).
-- `fotky` – jen názvy souborů uložených vedle JSON, jen za měřenou variantu (doporučený tvar `kód_s_podtržítkem-01.jpg`).
+- `fotky` – jen názvy souborů uložených vedle JSON, jen za měřenou variantu.
+  Názvy musí být jedinečné pro každé měření – doporučený tvar `kód_s_podtržítkem-id_měření-01.jpg`, např. `73909_2-FB0001-01.jpg`.
+  Pokud je fotka ve složce novější než soubor s daty (přepsalo ji další měření), aplikace měření odmítne do `chyby/`.
+- Zpracované měření se archivuje do vlastní podsložky `hotovo/<čas>_<soubor>/` (JSON i jeho fotky) – nic se nepřepisuje.
 
 ## Schvalování
 - Zkušební provoz (výchozí): nic nejde do nočního importu bez schválení v aplikaci (📷 Fotobox).

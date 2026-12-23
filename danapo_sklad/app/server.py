@@ -3046,7 +3046,9 @@ def ukoly_export():
 FB_DATA = os.path.join(SHARE, "fotobox_data")   # kopie fotek z fotoboxu (aplikace)
 FB_MAX_CM, FB_MAX_KG, FB_POMER = 50, 15, 8
 CON.execute("CREATE TABLE IF NOT EXISTS fotobox(id TEXT PRIMARY KEY, ts TEXT, soubor TEXT, kod TEXT, karta TEXT, "
-            "data TEXT, zmeny TEXT, stav TEXT, duvod TEXT, fotky TEXT, fotky_stav TEXT, vyrizeno TEXT, kdo TEXT)")
+            "data TEXT, zmeny TEXT, stav TEXT, duvod TEXT, fotky TEXT, fotky_stav TEXT, vyrizeno TEXT, kdo TEXT, soubory_fotek TEXT)")
+if "soubory_fotek" not in [r_[1] for r_ in CON.execute("PRAGMA table_info(fotobox)")]:
+    CON.execute("ALTER TABLE fotobox ADD COLUMN soubory_fotek TEXT")
 CON.commit()
 
 
@@ -3107,6 +3109,11 @@ def fb_zpracuj_zaznam(r, slozka, soubor):
     # fotky: jen názvy souborů vedle json, zkopírovat k aplikaci
     fotky = [str(x).strip() for x in (r.get("fotky") or []) if str(x).strip()]
     ulozene = []
+    t_json = os.path.getmtime(os.path.join(slozka, soubor)) if os.path.isfile(os.path.join(slozka, soubor)) else None
+    for fn in fotky:   # fotka uložená až po souboru s daty = přepsalo ji jiné (další) měření → nepřijmout
+        src = os.path.join(slozka, os.path.basename(fn))
+        if t_json and os.path.isfile(src) and os.path.getmtime(src) > t_json + 2:
+            raise ValueError(f"fotka „{fn}“ je novější než soubor s daty – nejspíš ji přepsalo další měření; fotky musí mít jedinečné názvy")
     if fotky:
         cil = os.path.join(FB_DATA, re.sub(r"[^\w.-]", "_", mid))
         os.makedirs(cil, exist_ok=True)
@@ -3133,6 +3140,8 @@ def fb_zpracuj_zaznam(r, slozka, soubor):
        (mid, now(), soubor, kod, p.get("pair_code") or kod, json.dumps(r, ensure_ascii=False),
         json.dumps(zmeny, ensure_ascii=False), stav, "; ".join([duvod] + pozn) if pozn else duvod,
         json.dumps(ulozene, ensure_ascii=False) if ulozene else None, "ceka" if ulozene else None))
+    if fotky:
+        ex("UPDATE fotobox SET soubory_fotek=? WHERE id=?", (json.dumps(fotky, ensure_ascii=False), mid))
     if stav == "ceka" and not podez and not fb_zkusebni():
         fb_schvalit(mid, "fotobox")
     log("fotobox", "fotobox_mereni", kod, 0, "", "", f"{mid}: {stav} {duvod}")
@@ -3157,7 +3166,11 @@ def fb_galerie(mid):
     p = product_row(r.get("kod") or "") or {}
     stare = json.loads(p.get("images") or "[]")
     nove = json.loads(r.get("fotky") or "[]")
-    return {"stare": [{"url": u, "osud": "zůstane"} for u in stare],
+    jine = []
+    for o in q("SELECT id, fotky FROM fotobox WHERE karta=? AND id<>? AND fotky_stav IN ('ceka','schvaleno') ORDER BY ts",
+               (r.get("karta") or "", mid)):
+        jine += [{"url": f"api/fotobox/foto/{re.sub(r'[^\w.-]', '_', o['id'])}/{n}", "osud": f"jiné měření {o['id']}"} for n in json.loads(o["fotky"] or "[]")]
+    return {"stare": [{"url": u, "osud": "zůstane"} for u in stare], "jine": jine,
             "nove": [{"url": f"api/fotobox/foto/{re.sub(r'[^\w.-]', '_', mid)}/{n}", "soubor": n, "osud": "přibude"} for n in nove],
             "zmizi": []}
 
@@ -3178,12 +3191,14 @@ def fotobox_slozka_smycka():
                             data = json.load(f)
                         zaz = data if isinstance(data, list) else [data]
                         vys = [fb_zpracuj_zaznam(x, sl, fn) for x in zaz]
-                        os.replace(pth, os.path.join(sl, "hotovo", fn))
-                        for x in zaz:   # fotky přesunout k souboru do hotovo
+                        arch = os.path.join(sl, "hotovo", datetime.now().strftime("%Y%m%d-%H%M%S") + "_" + re.sub(r"[^\w.-]", "_", fn[:-5]))
+                        os.makedirs(arch, exist_ok=True)   # každý soubor do vlastní podsložky – nic se nepřepíše
+                        os.replace(pth, os.path.join(arch, fn))
+                        for x in zaz:   # fotky k němu
                             for ff in (x.get("fotky") or []):
                                 src = os.path.join(sl, os.path.basename(str(ff)))
                                 if os.path.isfile(src):
-                                    os.replace(src, os.path.join(sl, "hotovo", os.path.basename(src)))
+                                    os.replace(src, os.path.join(arch, os.path.basename(src)))
                         print("Fotobox", fn, vys)
                     except Exception as e:  # noqa
                         os.replace(pth, os.path.join(sl, "chyby", fn))
