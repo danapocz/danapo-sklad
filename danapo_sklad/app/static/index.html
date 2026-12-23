@@ -720,14 +720,16 @@ async karta(arg){
 async shoptet(){
   setTitle('K zápisu do Shoptetu');
   const [rows,fd,pom]=await Promise.all([api('api/pending'),api('api/feed'),api('api/pomocnik/fronta').catch(()=>[])]);
-  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet','nakupni'];
-  const sk=r=>DEN.includes(r.kind||'presun')?'den':(r.kind==='vazby'||r.kind==='zaruka')?'noc':'rucne';
+  const DEN=['presun','prerazeni','odpis','naskladneni','pozice','nulovat','cena','rezervace','rezervace_zpet','nakupni','dostupnost'];
+  const sk=r=>DEN.includes(r.kind||'presun')?'den':(r.kind==='vazby'||r.kind==='zaruka'||r.kind==='noc')?'noc':'rucne';
   const tab=window._shTab||'den'; const pocet={den:rows.filter(r=>sk(r)==='den').length,noc:rows.filter(r=>sk(r)==='noc').length,pom:pom.length,rucne:rows.filter(r=>sk(r)==='rucne').length};
-  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',zaruka:'Záruka',nakupni:'Nákupní cena',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty'}[r.kind||'presun']||r.kind);
+  const druh=r=>({presun:'Přesun',prerazeni:'Přeřazení (nezařazené)',rozmery:'Rozměry',odpis:'Oprava odpisu (prodej z jiného skladu)',pozice:'Zápis pozice (nalezeno při vychystání)',naskladneni:'Naskladnění',uprava:'Úprava karty',nova_karta:'Nová karta – založit na shopu',nulovat:'Vynulovat sklad (po stornu / odebrání z objednávky)',rezervace:'Rezervace – odečíst ze skladu',zaruka:'Záruka',nakupni:'Nákupní cena',rezervace_zpet:'Rezervace – vrátit do skladu',cena:'Změna ceny',vazby:'Související / podobné produkty',dostupnost:'Dostupnost',noc:'Údaje karty (noční import)'}[r.kind||'presun']||r.kind);
   const co=r=>{ if(r.kind==='nulovat'){const d=JSON.parse(r.data||'{}');return `vyprodáno jinak – po stornu nebo odebrání z obj. <b>${esc(d.objednavka||'')}</b> nastavit stav na 0`;}
     if(r.kind==='nova_karta'){const d=JSON.parse(r.data||'{}');return `<b>${esc(d.name||'')}</b> · kódy ${esc((d.kody||[]).join(', '))} · ${d.price?fmt(d.price)+' Kč':'cena?'}`;}
     if(r.kind==='uprava'){return esc(Object.entries(JSON.parse(r.data||'{}')).map(([k,v])=>k+': '+v).join(' · '));}
     if(r.kind==='vazby'){const d=JSON.parse(r.data||'{}');return `související: ${esc((d.related||[]).join(', ')||'–')} · podobné: ${esc((d.alternative||[]).join(', ')||'–')} <span class="mut">(úplný import v noci)</span>`;}
+    if(r.kind==='dostupnost'){const d=JSON.parse(r.data||'{}');return `skladem: <b>${esc(d.skladem||'–')}</b> · při vyprodání: <b>${esc(d.vyprodano||'–')}</b>`;}
+    if(r.kind==='noc'){const d=JSON.parse(r.data||'{}');const N={ean:'EAN',weight:'váha kg',w:'šířka',h:'výška',d:'hloubka',ext_code:'kód výrobce',mpn:'MPN',grade:'stav zboží'};return esc(Object.entries(d).map(([k,v])=>(N[k]||k)+': '+v).join(' · '))+' <span class="mut">(úplný import v noci)</span>';}
     if(r.kind==='cena'){const d=JSON.parse(r.data||'{}');return `nová cena <b>${fmt(d.cena)} Kč</b> ${d.zdroj?'('+esc(d.zdroj)+')':''}`;}
     if(r.kind==='rozmery'){const d=JSON.parse(r.data||'{}');return `${d.w??'–'}×${d.h??'–'}×${d.d??'–'} cm · ${d.weight??'–'} kg`;}
     if(r.kind==='zaruka'||r.kind==='nakupni'){const d=JSON.parse(r.data||'{}');return r.kind==='zaruka'?`záruka <b>${esc(d.hodnota)}</b>`:`nákupní cena <b>${fmt(d.hodnota)} Kč</b>`;}
@@ -758,9 +760,10 @@ async shoptet(){
      <td><button class="btn small sec" title="označit jen tento řádek jako zapsaný" onclick="if(confirm('Tento řádek je opravdu zapsaný v Shoptetu? (Řádky přes den a v noci zmizí samy – ručně jen když víš, že je to hotové.)'))api('api/pending/done',{ids:[${r.id}]}).then(()=>go('shoptet'))">✔</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nic nečeká. 👍</td></tr>'}</table>`;
   const pomHtml=`<table class="tbl"><tr><th>Kód</th><th>Název</th><th>Co</th><th>Kdy</th><th>Stav</th></tr>
    ${pom.map(r=>{ let z={}; try{z=JSON.parse(r.zapis||'{}')}catch(e){} return `<tr><td style="white-space:nowrap">${kc(r.code)}</td><td>${esc(r.name||'')}</td><td>${esc(Object.keys(z).join(', '))}<div class="mut">${esc(r.zadani||'')}</div></td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
-     <td>${r.chyba?`<span style="color:var(--bad)">⚠ ${esc(r.chyba)}</span>`:r.zapis_vysledek?'<span style="color:var(--bad)">⚠ nezapsáno</span>':'⏳ zapisuje se'}
+     <td>${r.chyba?`<span style="color:var(--bad)">⚠ ${esc(r.chyba)}</span>`:r.zapis_vysledek?'<span style="color:var(--bad)">⚠ nezapsáno</span>':'⏳ čeká na zápis (dnes v 18:00)'}
       ${r.zapis_vysledek?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small" onclick="pomAkce('znovu','${esc(r.id)}')">↻ Zkusit znovu</button><button class="btn small sec" onclick="pomAkce('vyrizeno','${esc(r.id)}')">✔ Vyřízeno</button></div>`:''}</td></tr>`; }).join('')||'<tr><td colspan=5 class="mut">Nic neběží. 👍</td></tr>'}</table>
-   <div class="mut" style="margin-top:6px">Když tu něco visí dlouho (déle než 15 min), pomocník nejspíš neběží – zkontroluj okno „pomocnik“ v Claude Code.</div>`;
+   <div class="mut" style="margin-top:6px">Pomocník zapisuje schválené změny najednou 1× denně v 18:00 (šetří limit Clauda). Když něco spěchá, dej „Zapsat teď“. Když tu něco visí po 18:30, pomocník nejspíš neběží – zkontroluj okno „pomocnik“ v Claude Code.</div>
+   ${pom.some(r=>!r.zapis_vysledek)?`<button class="btn small" style="margin-top:8px" onclick="if(confirm('Zapsat čekající změny hned teď?'))api('api/pomocnik/zapsat_ted',{}).then(()=>msg('Pomocník je zapíše do pár minut.')).catch(e=>msg(esc(e.message),'bad'))">⚡ Zapsat teď</button>`:''}`;
   $('#view').innerHTML=tabsHtml+`<div class="card"><p>${popis}</p>${tab==='pom'?pomHtml:tabulka}
    ${tab==='rucne'&&list.length?`<div class="grid" style="margin-top:12px"><a class="btn sec" href="api/pending.csv" style="text-decoration:none">⬇ Stáhnout CSV</a></div>`:''}</div>`+(tab==='den'||tab==='noc'?feedBox:'');
 },

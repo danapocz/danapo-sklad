@@ -19,6 +19,9 @@ rm -f /share/danapo_sklad/STOP
 tmux new-window -d -n pomocnik 'bash /share/danapo_sklad/pomocnik/pomocnik.sh'
 ```
 
+## Denní zápis
+Schválené změny (typ „zapsat“) zapisuje pomocník najednou 1× denně od 18:00 modelem Sonnet. Hned je zapíše, když aplikace vytvoří `/share/danapo_sklad/ZAPSAT_TED` (tlačítko „⚡ Zapsat teď“). Hodinu a model lze změnit proměnnými ZAPIS_HODINA a ZAPIS_MODEL.
+
 ## Zastavení
 ```
 touch /share/danapo_sklad/STOP

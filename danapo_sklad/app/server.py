@@ -1468,6 +1468,10 @@ class H(BaseHTTPRequestHandler):
                 ex("UPDATE ai SET zapis_id=?, zapis=?, zapis_vysledek=NULL WHERE id=?", (wid, json.dumps(zmeny, ensure_ascii=False), r["id"]))
                 log(user, "ai_schvaleno", r["code"], 0, "", "", ", ".join(zmeny.keys()))
                 return self.send({"ok": True})
+            if path == "/api/pomocnik/zapsat_ted":   # pomocník zapíše čekající změny hned (jinak 1× denně v 18:00)
+                open(os.path.join(SHARE, "ZAPSAT_TED"), "w").close()
+                log(user, "pomocnik_ted", "", 0, "", "", "")
+                return self.send({"ok": True})
             if path in ("/api/pomocnik/znovu", "/api/pomocnik/vyrizeno"):   # nepovedený zápis pomocníka
                 r = q1("SELECT * FROM ai WHERE id=? AND zapis_id IS NOT NULL", (d.get("id", ""),))
                 if not r:
@@ -1522,11 +1526,14 @@ class H(BaseHTTPRequestHandler):
                 if "price" in zmeny and zmeny["price"] is not None and p.get("guid"):
                     pridej_cenu(code, zmeny.pop("price"), user, "úprava v aplikaci")
                 auto = {UPRAVA_NA_ZAPIS[k]: v for k, v in zmeny.items() if k in UPRAVA_NA_ZAPIS and v not in (None, "")}
-                if any(k in zmeny for k in ("w", "h", "d")):
-                    pp = product_row(code) or {}
-                    auto["rozmery"] = {"w": pp.get("w"), "h": pp.get("h"), "d": pp.get("d")}
-                    for k in ("w", "h", "d"):
-                        zmeny.pop(k, None)
+                if p.get("guid"):   # EAN, váha, rozměry, kód výrobce, MPN → noční úplný import (bez pomocníka)
+                    nf = {k: zmeny[k] for k in NOC_POLE_VARIANTA if k in zmeny and zmeny[k] not in (None, "")}
+                    if any(k in nf for k in ("w", "h", "d")):
+                        pp = product_row(code) or {}
+                        nf.update({k: pp.get(k) for k in ("w", "h", "d") if pp.get(k)})
+                    if noc_pending(code, nf, user):
+                        for k in nf:
+                            zmeny.pop(k, None)
                 for k in UPRAVA_NA_ZAPIS:
                     if k in zmeny and zmeny[k] not in (None, ""):
                         zmeny.pop(k)
@@ -1537,16 +1544,25 @@ class H(BaseHTTPRequestHandler):
                         ex(f"DELETE FROM pending WHERE done=0 AND kind='{druh_}' AND product=? AND feed_id IS NULL", (code,))
                         ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
                            (now(), user, code, 0, "", "", None, druh_, json.dumps({"hodnota": zmeny.pop(k_)}, ensure_ascii=False)))
-                if zmeny.get("avail") in DOSTUPNOSTI or zmeny.get("avail_soldout") in DOSTUPNOSTI:
+                if (zmeny.get("avail") in DOSTUPNOSTI or zmeny.get("avail_soldout") in DOSTUPNOSTI) and p.get("guid"):
+                    # dostupnost → denní aktualizační import (u karty s variantami pro všechny varianty)
                     pp = product_row(code) or {}
-                    auto["dostupnost"] = {"skladem": DOSTUPNOSTI.get(pp.get("avail") or ""), "vyprodano": DOSTUPNOSTI.get(pp.get("avail_soldout") or ""),
-                                          "kody": [x["code"] for x in (q("SELECT code FROM products WHERE pair_code=? AND pair_code<>''", (pp.get("pair_code") or "",)) or [{"code": code}])]}
+                    dd = {"skladem": pp.get("avail") if pp.get("avail") in DOSTUPNOSTI else None,
+                          "vyprodano": pp.get("avail_soldout") if pp.get("avail_soldout") in DOSTUPNOSTI else None}
+                    for kv in [x["code"] for x in (q("SELECT code FROM products WHERE pair_code=? AND pair_code<>''", (pp.get("pair_code") or "",)) or [{"code": code}])]:
+                        ex("UPDATE products SET avail=?, avail_soldout=? WHERE code=?", (dd["skladem"], dd["vyprodano"], kv))
+                        ex("DELETE FROM pending WHERE done=0 AND kind='dostupnost' AND product=? AND feed_id IS NULL", (kv,))
+                        ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+                           (now(), user, kv, 0, "", "", None, "dostupnost", json.dumps(dd, ensure_ascii=False)))
                     zmeny.pop("avail", None); zmeny.pop("avail_soldout", None)
                 if zmeny.get("condition"):   # stav zboží → příznak Nové (custom1) / Použité (custom2)
                     st_ = str(zmeny["condition"]).lower()
                     auto["priznak_stavu"] = "nove" if st_.startswith("nov") else "pouzite" if st_.startswith("pou") else None
                     if not auto["priznak_stavu"]:
                         auto.pop("priznak_stavu")
+                    # pole Stav zboží: použité / rozbalené umí noční import; „nové“ (bez stavu) jen ručně v adminu
+                    if p.get("guid") and STAV_NA_GRADE.get(zmeny["condition"]) and noc_pending(code, {"grade": STAV_NA_GRADE[zmeny["condition"]]}, user):
+                        zmeny.pop("condition")
                 if auto and p.get("guid"):
                     zapis_pozadavek(code, auto, user)
                 if not zmeny:
@@ -1970,7 +1986,7 @@ def pridej_cenu(code, cena, user, zdroj=""):
        (now(), user, code, 0, "", "", None, "cena", json.dumps({"cena": cena, "zdroj": zdroj}, ensure_ascii=False)))
 
 
-UPRAVA_NA_ZAPIS = {"name": "nazev", "short_desc": "kratky_popis", "description": "popis_html", "ean": "ean", "weight": "vaha"}
+UPRAVA_NA_ZAPIS = {"name": "nazev", "short_desc": "kratky_popis", "description": "popis_html"}
 
 
 def zapis_pozadavek(code, zmeny, user, zadani="", pending_id=None):
@@ -1991,12 +2007,8 @@ def rozmery_do_shoptetu(code, user):
     p = product_row(code) or {}
     if not p.get("guid"):
         return None   # nová karta – rozměry jdou se založením
-    z = {}
-    if p.get("w") and p.get("h") and p.get("d"):
-        z["rozmery"] = {"w": p["w"], "h": p["h"], "d": p["d"]}
-    if p.get("weight"):
-        z["vaha"] = p["weight"]
-    return zapis_pozadavek(code, z, user, "rozměry ze skladu") if z else None
+    z = {k: p.get(k) for k in ("w", "h", "d", "weight") if p.get(k)}
+    return noc_pending(code, z, user)   # noční úplný import
 
 
 def uloz_vazby(code, vaz, user):
@@ -2317,7 +2329,7 @@ def popis_mista(code):
 # ---------------------------------------------------------------- automatický zápis do Shoptetu (XML feed přes tajný GitHub Gist)
 SKLAD_P2 = "Pozice 2"
 SKLADY = [(SKLAD_P1, "st_p1", "loc_p1"), (SKLAD_P2, "st_p2", "loc_p2"), (SKLAD_NEZARAZENE, "st_unsorted", "loc_un")]
-FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet", "nakupni")
+FEED_DRUHY = ("presun", "prerazeni", "odpis", "naskladneni", "pozice", "nulovat", "cena", "rezervace", "rezervace_zpet", "nakupni", "dostupnost")
 FEED_CASY = "08:24,09:24,10:24,11:24,12:24,13:24,14:24,15:24,16:24,17:24,18:24,19:24"
 _STARE_CASY = "07:00,07:50,08:40,09:30,10:20,11:10,12:00,12:50,13:40,14:30,15:20,16:10,17:00,17:50,18:40,19:30"
 GIST_SOUBOR = "sklad_feed.xml"
@@ -2417,8 +2429,11 @@ def feed_stav():
         zaklad = {"amt": dict(amt), "loc": dict(loc), "cena": _f(p.get("price"))}
         ubylo, nastaveno = set(), set()
         cena = None
-        zaruka = nakupni = None
+        zaruka = nakupni = dost = None
         for r in rr:
+            if r["kind"] == "dostupnost":
+                dost = {k: v for k, v in json.loads(r["data"] or "{}").items() if k in ("skladem", "vyprodano") and v}
+                continue
             if r["kind"] == "cena":
                 try:
                     cena = float(json.loads(r["data"] or "{}").get("cena"))
@@ -2452,7 +2467,7 @@ def feed_stav():
                    for s, v in loc.items()}
         polozky.append({"code": code, "name": p.get("name") or "", "pair": p.get("pair_code") or "",
                         "amt": amt, "loc": loc_out, "ids": [r["id"] for r in rr], "cena": cena, "zaklad": zaklad,
-                        "zaruka": zaruka, "nakupni": nakupni})
+                        "zaruka": zaruka, "nakupni": nakupni, "dost": dost})
     return polozky, odlozene
 
 
@@ -2470,6 +2485,10 @@ def feed_xml(polozky):
         cena = f"<PRICE_VAT>{_n(it['cena'])}</PRICE_VAT>" if it.get("cena") is not None else ""
         if it.get("nakupni") is not None:
             cena += f"<PURCHASE_PRICE>{_n(it['nakupni'])}</PURCHASE_PRICE>"
+        if (it.get("dost") or {}).get("skladem"):
+            cena += f"<AVAILABILITY_IN_STOCK>{e(it['dost']['skladem'])}</AVAILABILITY_IN_STOCK>"
+        if (it.get("dost") or {}).get("vyprodano"):
+            cena += f"<AVAILABILITY_OUT_OF_STOCK>{e(it['dost']['vyprodano'])}</AVAILABILITY_OUT_OF_STOCK>"
         return f"{cena}<STOCK><AMOUNT>{_n(sum(it['amt'].values()))}</AMOUNT><WAREHOUSES>{w}</WAREHOUSES></STOCK>"
 
     # čas v souboru: Shoptet přeskočí import, když se obsah nezměnil – stejné změny poslané znovu by jinak nezapsal
@@ -2517,10 +2536,43 @@ PRAZDNY_FEED = '<?xml version="1.0" encoding="utf-8"?>\n<SHOP>\n</SHOP>'
 VAZBY_SOUBOR = "sklad_vazby.xml"
 
 
+NOC_POLE_VARIANTA = ("ean", "weight", "w", "h", "d", "ext_code", "mpn")   # pole, která jdou nočním úplným importem
+STAV_NA_GRADE = {"použité, v pořádku, záruka": "used", "použité, nefunkční / na díly": "used", "nové, rozbalené": "open_box"}
+
+
+def noc_pending(code, pole, user):
+    """Změna polí karty, která zapíše noční úplný import (EAN, váha, rozměry, kód výrobce, MPN, stav zboží)."""
+    pole = {k: v for k, v in pole.items() if v not in (None, "")}
+    if not pole:
+        return None
+    old = q1("SELECT id, data FROM pending WHERE done=0 AND kind='noc' AND product=?", (code,))
+    if old:
+        d_ = json.loads(old["data"] or "{}")
+        d_.update(pole)
+        ex("UPDATE pending SET data=?, ts=?, user=? WHERE id=?", (json.dumps(d_, ensure_ascii=False), now(), user, old["id"]))
+        return old["id"]
+    return ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
+              (now(), user, code, 0, "", "", None, "noc", json.dumps(pole, ensure_ascii=False)))
+
+
+def _noc_xml(f, e):
+    """XML prvky nočních polí jedné varianty / jednoduché karty."""
+    o = ""
+    if f.get("ean"):
+        o += f"<EAN>{e(str(f['ean']))}</EAN>"
+    if f.get("ext_code"):
+        o += f"<EXTERNAL_CODE>{e(str(f['ext_code']))}</EXTERNAL_CODE>"
+    if f.get("mpn"):
+        o += f"<PART_NUMBER>{e(str(f['mpn']))}</PART_NUMBER>"
+    lg = "".join(f"<{t}>{_n(float(f[k]))}</{t}>" for k, t in (("weight", "WEIGHT"), ("w", "WIDTH"), ("h", "HEIGHT"), ("d", "DEPTH"))
+                 if f.get(k) not in (None, ""))
+    return o + (f"<LOGISTIC>{lg}</LOGISTIC>" if lg else "")
+
+
 def vazby_stav():
-    """Čekající změny souvisejících a podobných produktů (pro úplný import 1× denně)."""
+    """Čekající změny pro noční úplný import: související/podobné, záruka, EAN, váha, rozměry, kód výrobce, MPN, stav zboží."""
     out = {}
-    for r in q("SELECT * FROM pending WHERE done=0 AND kind IN ('vazby','zaruka') ORDER BY id"):
+    for r in q("SELECT * FROM pending WHERE done=0 AND kind IN ('vazby','zaruka','noc') ORDER BY id"):
         p = product_row(r["product"])
         if not p or not p.get("guid"):
             continue
@@ -2529,6 +2581,10 @@ def vazby_stav():
         dta = json.loads(r["data"] or "{}")
         if r["kind"] == "zaruka":
             it["data"]["zaruka"] = str(dta.get("hodnota") or "").strip()
+        elif r["kind"] == "noc":
+            if dta.get("grade"):
+                it["data"]["grade"] = dta["grade"]
+            it.setdefault("var", {}).setdefault(r["product"], {}).update({k: v for k, v in dta.items() if k in NOC_POLE_VARIANTA})
         else:
             it["data"].update({k: v for k, v in dta.items() if k in ("related", "alternative")})
         it["ids"].append(r["id"])
@@ -2561,15 +2617,18 @@ def vazby_xml():
                   "data": {"related": json.loads(r["related"] or "[]"), "alternative": json.loads(r.get("alternative") or "[]")}}}
     for key, it in st.items():
         p, dta = it["p"], it["data"]
-        # karta jen se změnou záruky: vazby se pošlou tak, jak jsou (úplný import je jinak nesmí změnit)
+        # prázdný prvek Shoptet nemění; vazby se přesto posílají celé (seznam se nahrazuje)
         rel = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in (dta["related"] if "related" in dta else vazby_aktualni(p, "related")))
         alt = "".join(f"<CODE>{e(kod_pro_vazbu(c))}</CODE>" for c in (dta["alternative"] if "alternative" in dta else vazby_aktualni(p, "alternative")))
         zr = f"<WARRANTY>{e(dta['zaruka'])}</WARRANTY>" if dta.get("zaruka") else ""
+        if dta.get("grade"):
+            zr += f"<ITEM_CONDITION><GRADE>{e(dta['grade'])}</GRADE></ITEM_CONDITION>"
+        var = it.get("var") or {}
         if key.startswith("#"):
-            kod = f"<CODE>{e(p['code'])}</CODE>"
+            kod = f"<CODE>{e(p['code'])}</CODE>" + _noc_xml(var.get(p["code"]) or {}, e)
         else:
             kody = [x["code"] for x in q("SELECT code FROM products WHERE pair_code=? ORDER BY code", (p["pair_code"],))]
-            kod = "<VARIANTS>" + "".join(f"<VARIANT><CODE>{e(c)}</CODE></VARIANT>" for c in kody) + "</VARIANTS>"
+            kod = "<VARIANTS>" + "".join(f"<VARIANT><CODE>{e(c)}</CODE>{_noc_xml(var.get(c) or {}, e)}</VARIANT>" for c in kody) + "</VARIANTS>"
         o.append(f'<SHOPITEM id="{e(key.lstrip("#"))}"><NAME>{e(p.get("name") or "")}</NAME>' + zr
                  + (f"<RELATED_PRODUCTS>{rel}</RELATED_PRODUCTS>" if rel else "")
                  + (f"<ALTERNATIVE_PRODUCTS>{alt}</ALTERNATIVE_PRODUCTS>" if alt else "") + f"{kod}</SHOPITEM>")
@@ -2619,6 +2678,15 @@ def vazby_overit():
             return []
         ok_vaz = all(sorted({kod_karty(x) for x in mam(k)}) == sorted({kod_karty(x) for x in it["data"][k]})
                      for k in ("related", "alternative") if k in it["data"])
+        noc = datetime.now().replace(hour=4, minute=0, second=0).strftime("%Y-%m-%d %H:%M:%S")
+        po_noci = datetime.now().hour >= 4 and it["ts"] < noc[:10] + " 03:00:00"
+        if it["data"].get("grade") or it.get("var"):
+            ok_vaz = ok_vaz and po_noci
+        for c_, f_ in (it.get("var") or {}).items():
+            pv = product_row(c_) or {}
+            ok_vaz = ok_vaz and all(
+                (abs(_f(pv.get(k)) - _f(v)) < 0.01 if k in ("weight", "w", "h", "d") else _stejne(str(pv.get(k) or ""), str(v)))
+                for k, v in f_.items())
         z_ = it["data"].get("zaruka")
         if z_:
             w_ = next((v.get("warranty") for v in sour if v and v.get("warranty")), None)
@@ -2677,7 +2745,9 @@ def feed_overit(vse=False):
             ok_cena = it.get("cena") is None or abs(_f(p.get("price")) - _f(it["cena"])) < 0.01
             # záruku a nákupní cenu jde ověřit jen, když je export posílá (jinak se bere jako zapsané)
             ok_cena = ok_cena and (not it.get("zaruka") or p.get("warranty") in (None, "") or p.get("warranty") == it["zaruka"]) \
-                and (it.get("nakupni") is None or p.get("purchase_price") is None or abs(_f(p.get("purchase_price")) - _f(it["nakupni"])) < 0.01)
+                and (it.get("nakupni") is None or p.get("purchase_price") is None or abs(_f(p.get("purchase_price")) - _f(it["nakupni"])) < 0.01) \
+                and all(not (it.get("dost") or {}).get(k_) or p.get(a_) in (None, "") or p.get(a_) == it["dost"][k_]
+                        for k_, a_ in (("skladem", "avail"), ("vyprodano", "avail_soldout")))
             if ok_loc and ok_amt and ok_cena:
                 for i in it["ids"]:
                     ex("UPDATE pending SET done=1, done_ts=? WHERE id=? AND done=0", (now(), i))
