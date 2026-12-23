@@ -1468,6 +1468,26 @@ class H(BaseHTTPRequestHandler):
                 ex("UPDATE ai SET zapis_id=?, zapis=?, zapis_vysledek=NULL WHERE id=?", (wid, json.dumps(zmeny, ensure_ascii=False), r["id"]))
                 log(user, "ai_schvaleno", r["code"], 0, "", "", ", ".join(zmeny.keys()))
                 return self.send({"ok": True})
+            if path in ("/api/pomocnik/znovu", "/api/pomocnik/vyrizeno"):   # nepovedený zápis pomocníka
+                r = q1("SELECT * FROM ai WHERE id=? AND zapis_id IS NOT NULL", (d.get("id", ""),))
+                if not r:
+                    return self.err("Záznam nenalezen")
+                if path.endswith("vyrizeno"):
+                    ex("UPDATE ai SET zapis_vysledek=? WHERE id=?",
+                       (json.dumps({"ok": True, "vyrizeno_rucne": user, "cas": now()}, ensure_ascii=False), r["id"]))
+                    log(user, "pomocnik_vyrizeno", r["code"], 0, "", "", r.get("zapis") or "")
+                    return self.send({"ok": True})
+                zm = json.loads(r.get("zapis") or "{}")
+                if not zm or "feed" in zm:
+                    return self.err("Tady není co znovu posílat")
+                wid = re.sub(r"-r\d+$", "", r["zapis_id"]) + "-r" + datetime.now().strftime("%H%M%S")
+                req = {"id": wid, "typ": "zapsat", "kod": r["code"], "guid": (product_row(r["code"]) or {}).get("guid"),
+                       "zmeny": zm, "kdo": user, "cas": now()}
+                with open(os.path.join(SHARE, "pozadavky", wid + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(req, f, ensure_ascii=False, indent=1)
+                ex("UPDATE ai SET zapis_id=?, zapis_vysledek=NULL WHERE id=?", (wid, r["id"]))
+                log(user, "pomocnik_znovu", r["code"], 0, "", "", ", ".join(zm.keys()))
+                return self.send({"ok": True})
             if path == "/api/ai/zahodit":
                 ex("DELETE FROM ai WHERE id=? AND zapis_id IS NULL", (d.get("id", ""),))
                 return self.send({"ok": True})

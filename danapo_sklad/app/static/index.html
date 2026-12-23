@@ -758,7 +758,8 @@ async shoptet(){
      <td><button class="btn small sec" title="označit jen tento řádek jako zapsaný" onclick="if(confirm('Tento řádek je opravdu zapsaný v Shoptetu? (Řádky přes den a v noci zmizí samy – ručně jen když víš, že je to hotové.)'))api('api/pending/done',{ids:[${r.id}]}).then(()=>go('shoptet'))">✔</button></td></tr>`).join('')||'<tr><td colspan=6 class="mut">Nic nečeká. 👍</td></tr>'}</table>`;
   const pomHtml=`<table class="tbl"><tr><th>Kód</th><th>Název</th><th>Co</th><th>Kdy</th><th>Stav</th></tr>
    ${pom.map(r=>{ let z={}; try{z=JSON.parse(r.zapis||'{}')}catch(e){} return `<tr><td style="white-space:nowrap">${kc(r.code)}</td><td>${esc(r.name||'')}</td><td>${esc(Object.keys(z).join(', '))}<div class="mut">${esc(r.zadani||'')}</div></td><td class="mut">${esc(r.user)}<br>${esc(r.ts)}</td>
-     <td>${r.chyba?`<span style="color:var(--bad)">⚠ ${esc(r.chyba)}</span>`:r.zapis_vysledek?'<span style="color:var(--bad)">⚠ nezapsáno</span>':'⏳ zapisuje se'}</td></tr>`; }).join('')||'<tr><td colspan=5 class="mut">Nic neběží. 👍</td></tr>'}</table>
+     <td>${r.chyba?`<span style="color:var(--bad)">⚠ ${esc(r.chyba)}</span>`:r.zapis_vysledek?'<span style="color:var(--bad)">⚠ nezapsáno</span>':'⏳ zapisuje se'}
+      ${r.zapis_vysledek?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small" onclick="pomAkce('znovu','${esc(r.id)}')">↻ Zkusit znovu</button><button class="btn small sec" onclick="pomAkce('vyrizeno','${esc(r.id)}')">✔ Vyřízeno</button></div>`:''}</td></tr>`; }).join('')||'<tr><td colspan=5 class="mut">Nic neběží. 👍</td></tr>'}</table>
    <div class="mut" style="margin-top:6px">Když tu něco visí dlouho (déle než 15 min), pomocník nejspíš neběží – zkontroluj okno „pomocnik“ v Claude Code.</div>`;
   $('#view').innerHTML=tabsHtml+`<div class="card"><p>${popis}</p>${tab==='pom'?pomHtml:tabulka}
    ${tab==='rucne'&&list.length?`<div class="grid" style="margin-top:12px"><a class="btn sec" href="api/pending.csv" style="text-decoration:none">⬇ Stáhnout CSV</a></div>`:''}</div>`+(tab==='den'||tab==='noc'?feedBox:'');
@@ -1306,6 +1307,10 @@ async function naskladnit(code){
   if(!dst) return msg('Vyplň, kam kusy dáváš.','bad');
   try{ const r=await api('api/naskladnit',{code,qty,dst}); const prev=S.prev; await go('karta',code); S.prev=prev; setTimeout(()=>rezHlidej(code),1500);
     msg(`✔ Naskladněno ${fmt(qty)} ks do <span class="code">${esc(r.dst)}</span> (Shoptet: ${esc(r.sklad)}) <button class="btn small" onclick="tiskStitku('${esc(code)}',${qty})">🖨 Tisk ${fmt(qty)}× štítek</button> <button class="btn small sec" onclick="undo(${r.history_id})">Vrátit</button>`);}catch(e){msg(esc(e.message),'bad')}
+}
+function pomAkce(co,id){
+  if(co==='vyrizeno'&&!confirm('Označit jako vyřízené? (zkontroloval jsem, že na shopu je to správně, nebo to udělám ručně)'))return;
+  api('api/pomocnik/'+co,{id}).then(()=>{msg(co==='znovu'?'Posláno pomocníkovi znovu.':'Vyřízeno.');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'));
 }
 async function undo(id){
   if(!confirm('Vrátit tento zápis?')) return;
