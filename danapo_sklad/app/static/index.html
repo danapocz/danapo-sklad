@@ -576,7 +576,7 @@ async karta(arg){
   let p;
   if(novy){ window._F=window._F||{varianty:[],categories:[],condition:meta.stavy[0],warranty:'1 rok',avail:'Skladem',avail_soldout:'Vyprodáno',vat:0,tmp_id:'tmp'+Date.now()}; p=window._F; }
   else { p=await api('api/karta?code='+encodeURIComponent(code)); window._F=null; }
-  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight,avail:p.avail,avail_soldout:p.avail_soldout,warranty:p.warranty,purchase_price:p.purchase_price};
+  const F=novy?p:{name:p.name,brand:p.brand,ext_code:p.ext_code,mpn:p.mpn,ean:p.ean,price:p.price,vat:p.vat,condition:p.condition,stav:p.stav,short_desc:p.short_desc,variant:p.variant,w:p.w,h:p.h,d:p.d,weight:p.weight,avail:p.avail,avail_soldout:p.avail_soldout,warranty:p.warranty,purchase_price:p.purchase_price};
   window._E=F; const nav=(window._navrh||{});
   const inl=!novy, zv=(k)=>((window._ZM||{})[code]||{})[k];
   const fld=(lab,key,opt={})=>{ const v=zv(key)!==undefined?zv(key):F[key]; const nv=nav[key]?' navrh':''; const ch=zv(key)!==undefined?' chg':'';
@@ -616,7 +616,7 @@ async karta(arg){
          <span class="fposun">${nove.indexOf(x.f)>0?`<b title="Posunout doleva" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',-1)">◀</b><b title="Dát jako hlavní" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',0)">★</b>`:'<i class="mut" style="font-size:10px;font-style:normal">hlavní</i>'}${nove.indexOf(x.f)<nove.length-1?`<b title="Posunout doprava" onclick="posunFoto('${esc(fkod)}','${esc(x.f)}',1)">▶</b>`:''}</span>`:''}</span>`).join('')}</div>`:''}`:(lzeFoto?`<label class="th big none" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px" title="Přidat fotky">📷<span style="font-size:13px">Přidat fotky</span>${fotoInp}</label>`:'<span class="th big none">📷</span>')}</div>
      <div style="min-width:0">${novy?'<div class="mut">Kód přidělí aplikace při uložení (od 100001)</div>':`<div style="font-size:20px">${kc(code)}</div>${vr(p)}`}
        ${inl?`<textarea class="inl nazev${zv('name')!==undefined?' chg':''}" rows="1" onkeydown="if(event.key==='Enter')event.preventDefault()" onfocus="autoH(this)" oninput="autoH(this);zm('${esc(code)}','name',this.value,this)">${esc(zv('name')??p.name??'')}</textarea>`:edit?fld('Název produktu','name'):`<div style="font-size:18px;font-weight:700">${esc(p.name||'')}</div>`}
-       <div class="fgrid" style="margin-top:6px">${fld('Stav zboží','condition',{sel:meta.stavy})}${fld('Dostupnost (skladem)','avail',{sel:(F.avail?[]:['']).concat(meta.dostupnosti||[])})}${fld('Dostupnost při vyprodání','avail_soldout',{sel:(F.avail_soldout?[]:['']).concat(meta.dostupnosti||[])})}${!novy?(()=>{ const V=meta.viditelnost||{}; const cur=zv('visible')??({'1':'visible','0':'hidden'}[String(p.visible)]||p.visible||'');
+       <div class="fgrid" style="margin-top:6px">${novy?fld('Stav zboží','condition',{sel:meta.stavy}):fld(p.pair_code?'Stav zboží (této varianty)':'Stav zboží','stav',{sel:(F.stav?[]:['']).concat(meta.stavy)})}${fld('Dostupnost (skladem)','avail',{sel:(F.avail?[]:['']).concat(meta.dostupnosti||[])})}${fld('Dostupnost při vyprodání','avail_soldout',{sel:(F.avail_soldout?[]:['']).concat(meta.dostupnosti||[])})}${!novy?(()=>{ const V=meta.viditelnost||{}; const cur=zv('visible')??({'1':'visible','0':'hidden'}[String(p.visible)]||p.visible||'');
           return `<div class="f"><label>Viditelnost</label><select class="inl${zv('visible')!==undefined?' chg':''}" onchange="zm('${esc(code)}','visible',this.value,this)">${cur&&V[cur]?'':'<option value="">–</option>'}${Object.entries(V).map(([k,t])=>`<option value="${k}" ${k===cur?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`; })():''}</div>
        ${!novy&&p.admin?`<div style="margin-top:6px"><a href="${esc(p.admin)}" target="_blank">Otevřít v adminu Shoptetu ↗</a></div>`:''}
        ${!novy?`<div style="margin-top:8px"><button class="btn small sec" onclick="go('ukolNovy',{karta:'${esc(code)}'})">➕ Úkol k této kartě</button> <button class="btn small sec" onclick="window._RN=null;go('rezervaceNova',{code:'${esc(code)}'})">🛒 Rezervovat pro zákazníka</button> <span id="kukoly"></span></div>`:''}
@@ -940,6 +940,7 @@ async nastaveni(){
    <input type="file" id="ukf" accept=".json"> <button class="btn small" onclick="ukolyImport()">Načíst úkoly</button>
    ${me.export_nastaven?`<p><button class="btn small sec" onclick="fromUrl()">Načíst teď z exportu Shoptetu</button> <span class="mut">(jinak se načítá samo každou hodinu)</span></p>`:'<p class="mut">Automatické načítání: v HA → Doplňky → Sklad DANAPO → Konfigurace vyplň „export_url“.</p>'}
    </div>
+   <div class="card"><h2>🏷 Stav zboží na shopu (rámeček u ceny)</h2><div id="stavset">…</div></div>
    <div class="card"><h2>🖨 Tiskárny štítků (Zebra)</h2><div id="tisk">…</div>
      <div class="fgrid" style="margin-top:8px"><div class="f"><label>Název</label><input id="tnaz" placeholder="Doma / Sklad / Kancelář"></div>
        <div class="f"><label>IP adresa</label><input id="tip" placeholder="10.0.2.254"></div>
@@ -954,7 +955,7 @@ async nastaveni(){
    <div class="card"><h2>Uživatelé skladu</h2><div id="users">…</div>
      <div class="manual"><input id="newuser" placeholder="jméno nového kolegy"><button class="btn small ok" onclick="addUser()">Přidat</button></div></div>
    <div class="card"><h2>Chybné pozice ve Shoptetu</h2><p class="mut">Hodnoty v poli „Pozice“ (sklad Pozice 1 / 2), které nejsou místem ve skladu (např. 0 nebo kód produktu). Oprav je v Shoptetu na tvar B-1-4-D(5).</p><div id="chyby">načítám…</div></div>`;
-  renderUsers(await api('api/users')); renderTisk(await api('api/tiskarny'));
+  renderUsers(await api('api/users')); renderTisk(await api('api/tiskarny')); stavNastaveni();
   const pm=await api('api/prehled_mist');
   $('#chyby').insertAdjacentHTML('beforebegin',`<p>Místa ve skladu ze Shoptetu: <b>${pm.bedny}</b> beden, <b>${pm.police}</b> polic, <b>${pm.supliky}</b> šuplíků${pm.ukazka_supliku.length?' ('+pm.ukazka_supliku.map(esc).join(', ')+'…)':''}.</p>`);
   const ch=await api('api/chybne_pozice');
@@ -1311,6 +1312,26 @@ async function naskladnit(code){
   try{ const r=await api('api/naskladnit',{code,qty,dst}); const prev=S.prev; await go('karta',code); S.prev=prev; setTimeout(()=>rezHlidej(code),1500);
     msg(`✔ Naskladněno ${fmt(qty)} ks do <span class="code">${esc(r.dst)}</span> (Shoptet: ${esc(r.sklad)}) <button class="btn small" onclick="tiskStitku('${esc(code)}',${qty})">🖨 Tisk ${fmt(qty)}× štítek</button> <button class="btn small sec" onclick="undo(${r.history_id})">Vrátit</button>`);}catch(e){msg(esc(e.message),'bad')}
 }
+async function stavNastaveni(){
+  const S_=await api('api/stav'); const T=S_.texty; window._stavT=T;
+  const radek=(k,lab)=>`<tr><td style="min-width:150px"><b>${esc(lab)}</b></td>
+    <td><input type="color" value="${esc(T[k].b)}" oninput="_stavT['${esc(k)}'].b=this.value;stavNahled()"></td>
+    <td><input style="width:100%" value="${esc(T[k].n)}" oninput="_stavT['${esc(k)}'].n=this.value;stavNahled()"></td>
+    <td style="width:45%"><input style="width:100%" value="${esc(T[k].x)}" oninput="_stavT['${esc(k)}'].x=this.value;stavNahled()"></td></tr>`;
+  $('#stavset').innerHTML=`<p class="mut">Stav se nastavuje na kartě u každé varianty. Rámeček na shopu ukáže text podle vybrané varianty; když varianta stav nemá, řídí se příznakem Nové / Použité. Změna textů se na shopu projeví do pár minut u všech karet.</p>
+    <div style="overflow-x:auto"><table class="tbl"><tr><th>Stav</th><th>Barva</th><th>Nadpis</th><th>Text</th></tr>
+    ${S_.stavy.map(k=>radek(k,k)).join('')}${radek('_smisene','smíšená karta (nic nevybráno)')}</table></div>
+    <div id="stavnah" style="margin-top:8px"></div>
+    <button class="btn small ok" onclick="api('api/stav/texty',{texty:_stavT}).then(()=>msg('Texty uloženy – na shopu do pár minut.')).catch(e=>msg(esc(e.message),'bad'))">Uložit texty</button>
+    <details style="margin-top:12px"><summary><b>Kód pro Shoptet</b> (vložit jen jednou)</summary>
+     ${S_.kod?`<ol class="mut"><li>Admin Shoptetu → <b>Vzhled a obsah → Editor → záložka HTML kód</b>.</li><li>V poli <b>„Zápatí (před koncovým tagem BODY)“</b> už nějaký kód je – nic z něj nemaž. Klikni na úplný konec, odřádkuj a vlož celý kód níže. Ulož.</li><li>Otevři na shopu kartu a zkontroluj rámeček nad výběrem varianty / nad cenou.</li></ol>
+     <textarea id="stavkod" rows="6" style="width:100%;font-family:monospace;font-size:11px" readonly>${esc(S_.kod)}</textarea>
+     <button class="btn small sec" onclick="$('#stavkod').select();navigator.clipboard&&navigator.clipboard.writeText($('#stavkod').value);msg('Zkopírováno')">📋 Zkopírovat kód</button>
+     ${S_.nahrano?'':'<div class="msg warn" style="margin-top:6px">Soubor se stavy se ještě nenahrál – počkej pár minut.</div>'}`:'<div class="msg warn">Nejdřív musí běžet přenos do Shoptetu (Gist) – chybí adresa.</div>'}</details>`;
+  stavNahled();
+}
+function stavNahled(){ const T=window._stavT||{}; const el=$('#stavnah'); if(!el)return;
+  el.innerHTML=Object.keys(T).map(k=>{const s=T[k];return `<div style="display:flex;gap:10px;align-items:center;border:2px solid ${esc(s.b)};background:${esc(s.b)}14;border-radius:6px;padding:8px 12px;margin:4px 0;font-size:14px;max-width:560px"><span style="background:${esc(s.b)};color:#fff;font-weight:700;border-radius:4px;padding:3px 7px;white-space:nowrap;font-size:13px">${esc(s.n)}</span><span>${esc(s.x)}</span></div>`}).join(''); }
 function pomAkce(co,id){
   if(co==='vyrizeno'&&!confirm('Označit jako vyřízené? (zkontroloval jsem, že na shopu je to správně, nebo to udělám ručně)'))return;
   api('api/pomocnik/'+co,{id}).then(()=>{msg(co==='znovu'?'Posláno pomocníkovi znovu.':'Vyřízeno.');go('shoptet')}).catch(e=>msg(esc(e.message),'bad'));

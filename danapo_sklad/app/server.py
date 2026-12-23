@@ -137,7 +137,7 @@ if "src_box" not in [r[1] for r in CON.execute("PRAGMA table_info(pending)")]:
     CON.execute("UPDATE pending SET src_box=(SELECT src FROM history h WHERE h.id=pending.history_id),"
                 " dst_box=(SELECT dst FROM history h WHERE h.id=pending.history_id)")
 _pcols = [r[1] for r in CON.execute("PRAGMA table_info(products)")]
-for _c in ("warranty", "purchase_price", "avail", "avail_soldout", "loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description"):
+for _c in ("warranty", "purchase_price", "avail", "avail_soldout", "loc_un", "img", "variant", "brand", "category", "price", "vat", "ext_code", "mpn", "visible", "categories", "images", "condition", "short_desc", "novy", "guid", "related", "alternative", "description", "stav"):
     if _c not in _pcols:
         CON.execute(f"ALTER TABLE products ADD COLUMN {_c} TEXT")
 CON.commit()
@@ -971,6 +971,13 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/karta":
                 k = karta(qs.get("code", ""))
                 return self.send(k) if k else self.err("Zboží nenalezeno", 404)
+            if path == "/api/stav":   # stavy zboží: texty rámečku a kód pro Shoptet
+                url = (_meta("gist_url") or "").replace(GIST_SOUBOR, STAV_SOUBOR) if _meta("gist_url") else ""
+                js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stav_ramecek.js"), encoding="utf-8").read()
+                return self.send({"stavy": STAVY_ZBOZI, "texty": stav_texty(), "url": url,
+                                  "kod": "<script>\n" + js.replace("__URL__", url) + "</script>" if url else "",
+                                  "nahrano": _meta("stav_hash") is not None})
+
             if path == "/api/kategorie":
                 cats = set()
                 for (c,) in CON.execute("SELECT DISTINCT categories FROM products WHERE categories LIKE '[%'"):
@@ -1472,6 +1479,13 @@ class H(BaseHTTPRequestHandler):
                 open(os.path.join(SHARE, "ZAPSAT_TED"), "w").close()
                 log(user, "pomocnik_ted", "", 0, "", "", "")
                 return self.send({"ok": True})
+            if path == "/api/stav/texty":
+                t = d.get("texty") or {}
+                ok = {k: {kk: str(vv)[:300] for kk, vv in v.items() if kk in ("n", "b", "x")} for k, v in t.items()
+                      if (k in STAVY_ZBOZI or k == "_smisene") and isinstance(v, dict)}
+                _meta("stav_texty", json.dumps(ok, ensure_ascii=False))
+                log(user, "stav_texty", "", 0, "", "", "")
+                return self.send({"ok": True, "texty": stav_texty()})
             if path in ("/api/pomocnik/znovu", "/api/pomocnik/vyrizeno"):   # nepovedený zápis pomocníka
                 r = q1("SELECT * FROM ai WHERE id=? AND zapis_id IS NOT NULL", (d.get("id", ""),))
                 if not r:
@@ -1502,7 +1516,7 @@ class H(BaseHTTPRequestHandler):
                 if not p:
                     return self.err("Zboží nenalezeno")
                 povolene = {"description": "description", "name": "name", "price": "price", "vat": "vat", "ean": "ean", "mpn": "mpn", "ext_code": "ext_code",
-                            "brand": "brand", "condition": "condition", "short_desc": "short_desc", "variant": "variant",
+                            "brand": "brand", "condition": "condition", "stav": "stav", "short_desc": "short_desc", "variant": "variant",
                             "w": "w", "h": "h", "d": "d", "weight": "weight", "avail": "avail", "avail_soldout": "avail_soldout",
                             "warranty": "warranty", "purchase_price": "purchase_price", "visible": "visible"}
                 zmeny = {}
@@ -1555,13 +1569,12 @@ class H(BaseHTTPRequestHandler):
                         ex("INSERT INTO pending(ts,user,product,qty,from_stock,to_stock,location,kind,data) VALUES(?,?,?,?,?,?,?,?,?)",
                            (now(), user, kv, 0, "", "", None, "dostupnost", json.dumps(dd, ensure_ascii=False)))
                     zmeny.pop("avail", None); zmeny.pop("avail_soldout", None)
-                if zmeny.get("condition"):   # stav zboží → příznak Nové (custom1) / Použité (custom2)
-                    st_ = str(zmeny["condition"]).lower()
-                    auto["priznak_stavu"] = "nove" if st_.startswith("nov") else "pouzite" if st_.startswith("pou") else None
-                    if not auto["priznak_stavu"]:
-                        auto.pop("priznak_stavu")
-                    # pole Stav zboží v Shoptetu se nepoužívá (je jen u bazarových produktů) – stav = jen příznak
-                    zmeny.pop("condition")
+                zmeny.pop("condition", None)   # pole Stav zboží v Shoptetu se nepoužívá (je jen u bazarových produktů)
+                if "stav" in zmeny:   # stav varianty → rámeček na shopu (soubor sklad_stav.json) + příznak(y) karty
+                    zmeny.pop("stav")
+                    pk = priznak_karty(code)
+                    if pk:
+                        auto["priznak_stavu"] = pk
                 if auto and p.get("guid"):
                     zapis_pozadavek(code, auto, user)
                 if not zmeny:
@@ -1602,6 +1615,8 @@ class H(BaseHTTPRequestHandler):
                         num(g("weight")), ts))
                     if f_.get("popis_html"):
                         ex("UPDATE products SET description=? WHERE code=?", (f_["popis_html"], code))
+                    if (v.get("stav") or f_.get("condition")) in STAVY_ZBOZI:
+                        ex("UPDATE products SET stav=? WHERE code=?", (v.get("stav") or f_.get("condition"), code))
                     ex("UPDATE products SET avail=?, avail_soldout=? WHERE code=?", (f_.get("avail") or "Skladem", f_.get("avail_soldout") or "Vyprodáno", code))
                     ex("UPDATE products SET warranty=?, purchase_price=? WHERE code=?",
                        ((f_.get("warranty") or "").strip() or None, num(g("purchase_price")), code))
@@ -1975,7 +1990,45 @@ for _d in ("pozadavky", "vysledky", "fotky", "hotovo"):
 PRVNI_KOD = 100001
 VIDITELNOST = {"visible": "Viditelný", "hidden": "Skrytý", "blocked": "Viditelný, nelze koupit", "detailOnly": "Jen přes odkaz", "cashDeskOnly": "Jen na pokladně"}
 DOSTUPNOSTI = {"Skladem": -1, "Vyprodáno": -2, "Momentálně nedostupné": -3, "Objednáno": -4, "Na dotaz": -5}   # ids ze Shoptetu
-STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "použité, nefunkční / na díly"]
+STAVY_ZBOZI = ["použité, v pořádku, záruka", "nové", "nové, rozbalené", "nové – dlouho skladované", "použité, nefunkční / na díly"]
+# texty rámečku na shopu (nadpis, barva, text) – upravitelné v Nastavení, ukládají se do meta „stav_texty“
+STAV_TEXTY_VYCHOZI = {
+    "použité, v pořádku, záruka": {"n": "POUŽITÉ ZBOŽÍ", "b": "#e67e22", "x": "Funkční, prověřené. Záruka 1 rok."},
+    "nové": {"n": "NOVÉ ZBOŽÍ", "b": "#2b7bd8", "x": "Nové, nepoužité. Záruka 2 roky."},
+    "nové, rozbalené": {"n": "NOVÉ – ROZBALENÉ", "b": "#2b7bd8", "x": "Nepoužité, otevřené balení. Záruka 2 roky."},
+    "nové – dlouho skladované": {"n": "NOVÉ – PŮVODNÍ ZÁSOBY", "b": "#8e44ad", "x": "Nepoužité, z dlouholetých zásob. Projevy stáří jsou zohledněny v ceně."},
+    "použité, nefunkční / na díly": {"n": "NA DÍLY", "b": "#444444", "x": "Nefunkční nebo neověřené, prodej na náhradní díly."},
+}
+STAV_SMISENE = {"n": "NOVÉ I POUŽITÉ", "b": "#666666", "x": "Na této kartě jsou nové i použité kusy – stav je uveden u každé varianty."}
+STAV_SOUBOR = "sklad_stav.json"
+
+
+def stav_texty():
+    t = {k: dict(v) for k, v in STAV_TEXTY_VYCHOZI.items()}
+    t["_smisene"] = dict(STAV_SMISENE)
+    try:
+        for k, v in json.loads(_meta("stav_texty") or "{}").items():
+            if k in t and isinstance(v, dict):
+                t[k].update({kk: str(vv) for kk, vv in v.items() if kk in ("n", "b", "x")})
+    except Exception:
+        pass
+    return t
+
+
+def stav_json():
+    """Soubor pro rámeček na shopu: texty stavů + kód varianty → stav (jen kódy, kterým byl stav nastaven v aplikaci)."""
+    t = stav_texty()
+    idx = {k: i for i, k in enumerate(STAVY_ZBOZI)}
+    k = {r["code"]: idx[r["stav"]] for r in q("SELECT code, stav FROM products WHERE stav IS NOT NULL AND stav<>'' ORDER BY code") if r["stav"] in idx}
+    return json.dumps({"v": 1, "t": [t[s_] for s_ in STAVY_ZBOZI], "m": t["_smisene"], "k": k}, ensure_ascii=False, separators=(",", ":"))
+
+
+def priznak_karty(code):
+    """Příznak(y) celé karty podle stavů variant: nove / pouzite / oba (None = stav nenastaven)."""
+    p = product_row(code) or {}
+    kody = q("SELECT stav FROM products WHERE pair_code=? AND pair_code<>''", (p.get("pair_code") or "",)) or [p]
+    druhy = {("nove" if str(r.get("stav")).startswith("nov") else "pouzite") for r in kody if r.get("stav")}
+    return "oba" if len(druhy) == 2 else (druhy.pop() if druhy else None)
 
 
 def pridej_cenu(code, cena, user, zdroj=""):
@@ -2789,6 +2842,14 @@ def feed_tik():
     if _meta("vazby_hash") != hx and _meta("gist_id"):
         gist_nahraj(vx, VAZBY_SOUBOR)
         _meta("vazby_hash", hx)
+    sx = stav_json()   # rámeček stavu zboží na shopu
+    hs = hashlib.sha1(sx.encode()).hexdigest()
+    if _meta("stav_hash") != hs and _meta("gist_id"):
+        try:
+            gist_nahraj(sx, STAV_SOUBOR)
+            _meta("stav_hash", hs)
+        except Exception as e:  # noqa
+            print("Stav – nahrání:", e)
     if not o.get("feed_auto"):
         return
     slot = dalsi_slot(nyni)

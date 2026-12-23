@@ -1,6 +1,12 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.22.0 – stav zboží u variant a rámeček na shopu
+- Stav zboží se nastavuje u každé varianty zvlášť (5 stavů, nově „nové – dlouho skladované“).
+- Příznaky karty podle variant: jen nové → Nové, jen použité → Použité, smíšené → oba.
+- Rámeček u ceny na shopu podle vybrané varianty; texty, nadpisy a barvy v Nastavení → Stav zboží na shopu; kód pro Shoptet (vložit jednou do HTML kódu – zápatí).
+- Varianty bez nastaveného stavu se na shopu řídí příznakem karty.
+
 ## 0.21.1
 - Stav zboží se do Shoptetu nezapisuje (pole existuje jen u bazarových produktů) – změna stavu v aplikaci nastaví jen příznak Nové / Použité, žádný ruční řádek.
 
