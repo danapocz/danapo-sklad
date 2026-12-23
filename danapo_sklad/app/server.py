@@ -2557,18 +2557,30 @@ def vazby_xml():
     return "\n".join(o)
 
 
+def _karta_dle_kodu(c):
+    """Kód z aplikace (62878) → řádek produktu: přesný kód, nebo karta s variantami (pair_code / 62878/1…)."""
+    c = str(c).strip()
+    return product_row(c) or q1("SELECT * FROM products WHERE pair_code=? OR code LIKE ? ORDER BY length(code), code LIMIT 1",
+                                (c, c + "/%"))
+
+
 def kod_pro_vazbu(c):
     """Karta s variantami nemá v Shoptetu vlastní kód (62878), jen kódy variant (62878/1…) – do importu jde kód první varianty."""
     c = str(c).strip()
-    if product_row(c):
+    p = _karta_dle_kodu(c)
+    if not p:
         return c
-    v = q1("SELECT code FROM products WHERE pair_code=? ORDER BY code LIMIT 1", (c,))
-    return v["code"] if v else c
+    if p["code"] == c and not p.get("pair_code"):
+        return c
+    if p.get("pair_code"):
+        v = q1("SELECT code FROM products WHERE pair_code=? ORDER BY length(code), code LIMIT 1", (p["pair_code"],))
+        return v["code"] if v else p["code"]
+    return p["code"]
 
 
 def kod_karty(c):
-    """Opačně: kód varianty → kód karty (pro porovnání vazeb)."""
-    p = product_row(str(c).strip())
+    """Opačně: kód varianty nebo karty → jednotný klíč karty (pro porovnání vazeb)."""
+    p = _karta_dle_kodu(c)
     return (p.get("pair_code") or p["code"]) if p else str(c).strip()
 
 
