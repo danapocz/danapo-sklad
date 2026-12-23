@@ -1,6 +1,9 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.20.11
+- Oprava: záruka zadaná ve verzi 0.20.8 odešla denním importem, který ji neumí zapsat, a aplikace ji brala jako hotovou. Po aktualizaci se taková záruka vrátí do čekajících a odejde nočním úplným importem.
+
 ## 0.20.10
 - Oprava: podobné/související na karty s variantami (např. 62878) se do nočního importu posílaly jako 62878 a Shoptet je ignoroval. Teď jde kód první varianty (62878/1) a kontrola zápisu porovnává správně.
 

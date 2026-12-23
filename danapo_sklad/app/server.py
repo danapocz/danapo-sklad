@@ -3212,6 +3212,13 @@ if __name__ == "__main__":
                 ex("UPDATE pending SET done=1, done_ts=? WHERE id=?", (now(), r_["id"]))
     except Exception as e:  # noqa
         print("Rozměry do Shoptetu:", e)
+    try:   # 0.20.8 posílal záruku denním importem, který ji neumí – vrátit do nočního úplného importu
+        if not _meta("zaruka_znovu"):
+            for r_ in q("SELECT MAX(id) AS id FROM pending WHERE kind='zaruka' AND done=1 AND feed_id IS NOT NULL GROUP BY product"):
+                ex("UPDATE pending SET done=0, done_ts=NULL, feed_id=NULL, ts=? WHERE id=?", (now(), r_["id"]))
+            _meta("zaruka_znovu", now())
+    except Exception as e:  # noqa
+        print("Záruka znovu:", e)
     ukoly_export()
     print(f"Sklad DANAPO běží na portu {PORT}, data: {DB_PATH}")
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
