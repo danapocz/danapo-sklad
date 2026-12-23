@@ -1324,7 +1324,7 @@ async function stavNastaveni(){
     <div id="stavnah" style="margin-top:8px"></div>
     <button class="btn small ok" onclick="api('api/stav/texty',{texty:_stavT}).then(()=>msg('Texty uloženy – na shopu do pár minut.')).catch(e=>msg(esc(e.message),'bad'))">Uložit texty</button>
     <details style="margin-top:12px"><summary><b>Kód pro Shoptet</b> (vložit jen jednou)</summary>
-     ${S_.kod?`<ol class="mut"><li>Admin Shoptetu → <b>Vzhled a obsah → Editor → záložka HTML kód</b>.</li><li>V poli <b>„Zápatí (před koncovým tagem BODY)“</b> už nějaký kód je – nic z něj nemaž. Klikni na úplný konec, odřádkuj a vlož celý kód níže. Ulož.</li><li>Otevři na shopu kartu a zkontroluj rámeček nad výběrem varianty / nad cenou.</li></ol>
+     ${S_.kod?`<ol class="mut"><li>Admin Shoptetu → <b>Vzhled a obsah → Editor → záložka HTML kód</b>.</li><li>V poli <b>„Záhlaví (před koncovým tagem HEAD)“</b> už nějaký kód je – nic z něj nemaž. Klikni na úplný konec, odřádkuj a vlož celý kód níže. Ulož. (Každé pole má limit 8 192 znaků.)</li><li>Otevři na shopu kartu a zkontroluj rámeček nad výběrem varianty / nad cenou.</li></ol>
      <textarea id="stavkod" rows="6" style="width:100%;font-family:monospace;font-size:11px" readonly>${esc(S_.kod)}</textarea>
      <button class="btn small sec" onclick="$('#stavkod').select();navigator.clipboard&&navigator.clipboard.writeText($('#stavkod').value);msg('Zkopírováno')">📋 Zkopírovat kód</button>
      ${S_.nahrano?'':'<div class="msg warn" style="margin-top:6px">Soubor se stavy se ještě nenahrál – počkej pár minut.</div>'}`:'<div class="msg warn">Nejdřív musí běžet přenos do Shoptetu (Gist) – chybí adresa.</div>'}</details>`;

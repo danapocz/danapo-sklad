@@ -1,6 +1,9 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.22.2
+- Kód rámečku zkrácen na ~1 700 znaků a vkládá se do Záhlaví (zápatí je plné, limit pole 8 192 znaků).
+
 ## 0.22.1
 - Kód rámečku pro Shoptet zkrácen na ~2 200 znaků (pole HTML kódu má limit 10 000).
 
