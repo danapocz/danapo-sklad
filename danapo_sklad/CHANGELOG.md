@@ -1,6 +1,13 @@
 ## 0.20.9
 - Záruka se zapisuje nočním úplným importem („Sklad vazby“ – zaškrtnout Záruka), ne přes den (Shoptet ji v aktualizaci nenabízí). Karta jen se změnou záruky se pošle se svými současnými vazbami, takže se nic nezmění. V „K zápisu“ je na kartě 🌙 V noci.
 
+## 0.23.0 – fotobox (zkušební provoz)
+- Příjem měření z fotoboxu ze složky (výchozí /share/fotobox, NAS): id, kód varianty, hmotnost, rozměry, názvy fotek. Popis v FOTOBOX.md.
+- Menu 📷 Fotobox: měření ke schválení, fotky ke schválení (náhled výsledné galerie – nic se nenahrazuje), chyby, vše.
+- 🌙 Noční import – náhled: co přesně v noci odejde (i XML).
+- Zkušební provoz: vše jen po schválení. Podezřelé hodnoty (nad 50 cm, nad 15 kg, změna ~8× a víc) vždy ke schválení.
+- Fotky se zatím do Shoptetu neposílají (čeká se na úložiště kopií schválených fotek).
+
 ## 0.22.5
 - Rámeček: varianta bez nastaveného stavu na kartě s oběma příznaky = použité, pokud v názvu varianty není „nov…“ (pak nové). Po nastavení stavu v aplikaci platí ten.
 - Kód zkrácen kvůli limitu pole Záhlaví (8 192 znaků).

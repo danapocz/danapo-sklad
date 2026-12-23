@@ -876,6 +876,10 @@ class H(BaseHTTPRequestHandler):
                 r_ = rez_get(self, path, qs)
                 if r_ is not None:
                     return r_
+            if path.startswith(("/api/fotobox", "/api/noc/")):
+                r_ = fotobox_get(self, path, qs)
+                if r_ is not None:
+                    return r_
             if path.startswith("/api/ukol"):
                 r_ = ukoly_get(self, path, qs)
                 if r_ is not None:
@@ -1091,6 +1095,10 @@ class H(BaseHTTPRequestHandler):
             d = {} if path == "/api/foto" else self.jbody()
             if path.startswith("/api/rezervace"):
                 r_ = rez_post(self, path, d, user)
+                if r_ is not None:
+                    return r_
+            if path.startswith("/api/fotobox"):
+                r_ = fotobox_post(self, path, d, user)
                 if r_ is not None:
                     return r_
             if path.startswith("/api/ukol"):
@@ -3031,6 +3039,220 @@ def ukoly_export():
         print("Export úkolů:", e)
 
 
+# ---------------------------------------------------------------------------
+# Fotobox (zkušební provoz): měření (hmotnost, rozměry) a fotky podle kódu varianty.
+# Fotobox ukládá do složky na NAS (v HA připojená jako síťové sdílení, výchozí /share/fotobox):
+# nejdřív fotky, pak soubor *.json. Aplikace nic neposílá do Shoptetu bez schválení (zkušební provoz).
+FB_DATA = os.path.join(SHARE, "fotobox_data")   # kopie fotek z fotoboxu (aplikace)
+FB_MAX_CM, FB_MAX_KG, FB_POMER = 50, 15, 8
+CON.execute("CREATE TABLE IF NOT EXISTS fotobox(id TEXT PRIMARY KEY, ts TEXT, soubor TEXT, kod TEXT, karta TEXT, "
+            "data TEXT, zmeny TEXT, stav TEXT, duvod TEXT, fotky TEXT, fotky_stav TEXT, vyrizeno TEXT, kdo TEXT)")
+CON.commit()
+
+
+def fb_slozka():
+    return (options().get("fotobox_slozka") or "/share/fotobox").rstrip("/")
+
+
+def fb_zkusebni():
+    return _meta("fotobox_zkusebni") != "0"
+
+
+def _fb_cislo(v):
+    """Číslo z fotoboxu; prázdné, 0 nebo nesmysl = None (nic se nemění)."""
+    try:
+        f = float(str(v).replace(",", "."))
+        return f if f > 0 else None
+    except Exception:
+        return None
+
+
+def fb_zpracuj_zaznam(r, slozka, soubor):
+    """Jeden záznam měření → řádek v tabulce fotobox (nic se neodesílá)."""
+    mid = str(r.get("id") or "").strip()
+    kod = str(r.get("kod") or "").strip()
+    if not mid:
+        raise ValueError("chybí id měření")
+    if q1("SELECT id FROM fotobox WHERE id=?", (mid,)):
+        return "duplicita"
+    p = product_row(kod) if kod else None
+    if not p:
+        ex("INSERT INTO fotobox(id,ts,soubor,kod,data,stav,duvod) VALUES(?,?,?,?,?,?,?)",
+           (mid, now(), soubor, kod, json.dumps(r, ensure_ascii=False), "chyba", f"neznámý kód „{kod}“"))
+        return "chyba"
+    # hodnoty: výška = svisle, šířka = delší vodorovná, hloubka = kratší
+    kg, h_ = _fb_cislo(r.get("hmotnost_kg")), _fb_cislo(r.get("vyska_cm"))
+    s_, d_ = _fb_cislo(r.get("sirka_cm")), _fb_cislo(r.get("hloubka_cm"))
+    pozn = []
+    if s_ and d_ and s_ < d_:
+        s_, d_ = d_, s_
+        pozn.append("šířka a hloubka prohozeny (šířka = delší strana)")
+    nove = {"weight": round(kg, 3) if kg else None, "w": round(s_, 1) if s_ else None,
+            "h": round(h_, 1) if h_ else None, "d": round(d_, 1) if d_ else None}
+    zmeny, podez = {}, []
+    for k, v in nove.items():
+        if v is None:
+            continue
+        stara = _f(p.get(k)) if p.get(k) not in (None, "") else 0
+        if abs(stara - v) < (0.0005 if k == "weight" else 0.05):
+            continue
+        zmeny[k] = {"stara": stara, "nova": v}
+        jm = {"weight": "hmotnost", "w": "šířka", "h": "výška", "d": "hloubka"}[k]
+        if k == "weight" and v > FB_MAX_KG:
+            podez.append(f"{jm} {v} kg je přes {FB_MAX_KG} kg")
+        if k != "weight" and v > FB_MAX_CM:
+            podez.append(f"{jm} {v} cm je přes {FB_MAX_CM} cm")
+        if stara > 0 and (v / stara >= FB_POMER or stara / v >= FB_POMER):
+            podez.append(f"{jm} se mění zhruba {round(max(v / stara, stara / v))}× ({stara:g} → {v:g})")
+    # fotky: jen názvy souborů vedle json, zkopírovat k aplikaci
+    fotky = [str(x).strip() for x in (r.get("fotky") or []) if str(x).strip()]
+    ulozene = []
+    if fotky:
+        cil = os.path.join(FB_DATA, re.sub(r"[^\w.-]", "_", mid))
+        os.makedirs(cil, exist_ok=True)
+        for fn in fotky:
+            if fn != os.path.basename(fn) or not fn.lower().endswith(FOTO_PRIPONY):
+                raise ValueError(f"neplatný název fotky „{fn}“")
+            src = os.path.join(slozka, fn)
+            if not os.path.isfile(src):
+                raise ValueError(f"fotka „{fn}“ ve složce není")
+            with open(src, "rb") as f:
+                zmensi_fotku(f.read(), os.path.join(cil, os.path.splitext(fn)[0] + ".jpg"))
+            ulozene.append(os.path.splitext(fn)[0] + ".jpg")
+    if not zmeny and not ulozene:
+        stav, duvod = "bez_zmeny", "hodnoty se nemění"
+    elif podez:
+        stav, duvod = "ceka", "podezřelé: " + "; ".join(podez)
+    elif fb_zkusebni():
+        stav, duvod = "ceka", "zkušební provoz – schvaluje David"
+    else:
+        stav, duvod = "ceka", ""
+    if not zmeny and stav == "ceka":
+        stav = "bez_zmeny"   # jen fotky – ty mají vlastní schválení
+    ex("INSERT INTO fotobox(id,ts,soubor,kod,karta,data,zmeny,stav,duvod,fotky,fotky_stav) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+       (mid, now(), soubor, kod, p.get("pair_code") or kod, json.dumps(r, ensure_ascii=False),
+        json.dumps(zmeny, ensure_ascii=False), stav, "; ".join([duvod] + pozn) if pozn else duvod,
+        json.dumps(ulozene, ensure_ascii=False) if ulozene else None, "ceka" if ulozene else None))
+    if stav == "ceka" and not podez and not fb_zkusebni():
+        fb_schvalit(mid, "fotobox")
+    log("fotobox", "fotobox_mereni", kod, 0, "", "", f"{mid}: {stav} {duvod}")
+    return stav
+
+
+def fb_schvalit(mid, user):
+    """Schválené měření → noční úplný import (hmotnost, rozměry)."""
+    r = q1("SELECT * FROM fotobox WHERE id=?", (mid,))
+    if not r or r["stav"] != "ceka":
+        return False
+    z = {k: v["nova"] for k, v in json.loads(r["zmeny"] or "{}").items()}
+    if z:   # v aplikaci se hodnota změní až po nočním importu (export), do té doby je v čekajících
+        noc_pending(r["kod"], z, "fotobox")
+    ex("UPDATE fotobox SET stav='odeslano', vyrizeno=?, kdo=? WHERE id=?", (now(), user, mid))
+    return True
+
+
+def fb_galerie(mid):
+    """Výsledná galerie karty: současné fotky v Shoptetu zůstávají, nové se přidají na konec (nic se nenahrazuje)."""
+    r = q1("SELECT * FROM fotobox WHERE id=?", (mid,)) or {}
+    p = product_row(r.get("kod") or "") or {}
+    stare = json.loads(p.get("images") or "[]")
+    nove = json.loads(r.get("fotky") or "[]")
+    return {"stare": [{"url": u, "osud": "zůstane"} for u in stare],
+            "nove": [{"url": f"api/fotobox/foto/{re.sub(r'[^\w.-]', '_', mid)}/{n}", "soubor": n, "osud": "přibude"} for n in nove],
+            "zmizi": []}
+
+
+def fotobox_slozka_smycka():
+    while True:
+        try:
+            sl = fb_slozka()
+            if os.path.isdir(sl):
+                for sub in ("hotovo", "chyby"):
+                    os.makedirs(os.path.join(sl, sub), exist_ok=True)
+                for fn in sorted(os.listdir(sl), key=lambda x: (os.path.getmtime(os.path.join(sl, x)), x)):   # v pořadí uložení
+                    if not fn.endswith(".json") or fn.startswith((".", "~")):
+                        continue   # dočasné soubory (.tmp, .part, ~…, .…) se přeskočí
+                    pth = os.path.join(sl, fn)
+                    try:
+                        with open(pth, encoding="utf-8") as f:
+                            data = json.load(f)
+                        zaz = data if isinstance(data, list) else [data]
+                        vys = [fb_zpracuj_zaznam(x, sl, fn) for x in zaz]
+                        os.replace(pth, os.path.join(sl, "hotovo", fn))
+                        for x in zaz:   # fotky přesunout k souboru do hotovo
+                            for ff in (x.get("fotky") or []):
+                                src = os.path.join(sl, os.path.basename(str(ff)))
+                                if os.path.isfile(src):
+                                    os.replace(src, os.path.join(sl, "hotovo", os.path.basename(src)))
+                        print("Fotobox", fn, vys)
+                    except Exception as e:  # noqa
+                        os.replace(pth, os.path.join(sl, "chyby", fn))
+                        with open(os.path.join(sl, "chyby", fn + ".chyba.txt"), "w", encoding="utf-8") as f:
+                            f.write(f"{now()} {e}\n")
+                        print("Fotobox chyba", fn, e)
+        except Exception as e:  # noqa
+            print("Fotobox složka:", e)
+        time.sleep(30)
+
+
+def fotobox_get(h, path, qs):
+    if path == "/api/fotobox":
+        f = qs.get("f") or "ceka"
+        if f == "ceka":
+            rr = q("SELECT * FROM fotobox WHERE stav='ceka' ORDER BY ts")
+        elif f == "fotky":
+            rr = q("SELECT * FROM fotobox WHERE fotky_stav='ceka' ORDER BY ts")
+        elif f == "chyby":
+            rr = q("SELECT * FROM fotobox WHERE stav='chyba' ORDER BY ts DESC LIMIT 200")
+        else:
+            rr = q("SELECT * FROM fotobox ORDER BY ts DESC LIMIT 200")
+        for r in rr:
+            r["zmeny"] = json.loads(r["zmeny"] or "{}")
+            r["fotky"] = json.loads(r["fotky"] or "[]")
+            r["nazev"] = (product_row(r["kod"]) or {}).get("name")
+            if f == "fotky":
+                r["galerie"] = fb_galerie(r["id"])
+        sl = fb_slozka()
+        return h.send({"zaznamy": rr, "zkusebni": fb_zkusebni(), "slozka": sl, "slozka_ok": os.path.isdir(sl),
+                       "pocty": {k: (q1(f"SELECT COUNT(*) n FROM fotobox WHERE {w}") or {}).get("n", 0) for k, w in
+                                 (("ceka", "stav='ceka'"), ("fotky", "fotky_stav='ceka'"), ("chyby", "stav='chyba'"))}})
+    if path == "/api/noc/nahled":   # co přesně odejde v noci (úplný import Sklad vazby)
+        rr = []
+        for key, it in vazby_stav().items():
+            for c_, f_ in (it.get("var") or {}).items():
+                pv = product_row(c_) or {}
+                rr.append({"kod": c_, "pole": {k: {"stara": pv.get(k), "nova": v} for k, v in f_.items()}})
+            if it["data"].get("zaruka") or it["data"].get("related") is not None or it["data"].get("alternative") is not None:
+                rr.append({"kod": key.lstrip("#"), "pole": {k: {"nova": v} for k, v in it["data"].items()}})
+        return h.send({"polozky": rr, "xml": vazby_xml()})
+    if path.startswith("/api/fotobox/foto/"):
+        parts = path.split("/")
+        fn = os.path.join(FB_DATA, re.sub(r"[^\w.-]", "", parts[4]), re.sub(r"[^\w.-]", "", parts[5]))
+        if not os.path.isfile(fn):
+            return h.err("Fotka nenalezena", 404)
+        with open(fn, "rb") as f:
+            return h.send(None, ctype="image/jpeg", raw=f.read())
+    return None
+
+
+def fotobox_post(h, path, d, user):
+    mid = str(d.get("id") or "")
+    if path == "/api/fotobox/schvalit":
+        return h.send({"ok": fb_schvalit(mid, user)})
+    if path == "/api/fotobox/zamitnout":
+        ex("UPDATE fotobox SET stav='zamitnuto', vyrizeno=?, kdo=? WHERE id=? AND stav='ceka'", (now(), user, mid))
+        return h.send({"ok": True})
+    if path == "/api/fotobox/fotky":   # schválit / zahodit fotky; do Shoptetu zatím nic (není úložiště)
+        st = "schvaleno" if d.get("schvalit") else "zahozeno"
+        ex("UPDATE fotobox SET fotky_stav=? WHERE id=? AND fotky_stav='ceka'", (st, mid))
+        log(user, "fotobox_fotky_" + st, (q1("SELECT kod FROM fotobox WHERE id=?", (mid,)) or {}).get("kod", ""), 0, "", "", mid)
+        return h.send({"ok": True})
+    if path == "/api/fotobox/zkusebni":
+        _meta("fotobox_zkusebni", "1" if d.get("zapnuto") else "0")
+        return h.send({"ok": True, "zkusebni": fb_zkusebni()})
+    return None
+
+
 def ukoly_slozka():
     """Úkoly od Clauda: JSON soubory ve /share/danapo_sklad/ukoly_import/ se načtou a přesunou do hotove/."""
     dr = os.path.join(SHARE, "ukoly_import")
@@ -3355,6 +3577,7 @@ if __name__ == "__main__":
     threading.Thread(target=background, daemon=True).start()
     threading.Thread(target=feed_smycka, daemon=True).start()
     threading.Thread(target=ukoly_slozka, daemon=True).start()
+    threading.Thread(target=fotobox_slozka_smycka, daemon=True).start()
     threading.Thread(target=fotky_fronta, daemon=True).start()
     try:   # rozměry zadané ve skladu dřív čekaly v seznamu „K zápisu“ – teď je zapíše pomocník
         for r_ in q("SELECT id, product, user FROM pending WHERE done=0 AND kind='rozmery'"):

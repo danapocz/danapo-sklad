@@ -140,6 +140,7 @@ textarea.inl.nazev{field-sizing:content;min-height:1.3em;font-size:18px;font-wei
   <a data-v="vychystani" onclick="go('vychystani')">🧺 Vychystávání</a>
   <a data-v="ukoly" onclick="go('ukoly')">📋 Úkoly <b class="badge"></b></a>
   <a data-v="rezervace" onclick="go('rezervace')">🛒 Rezervace <b class="badge" id="rezbadge"></b></a>
+  <a data-v="fotobox" onclick="go('fotobox')">📷 Fotobox <b class="badge" id="fbbadge"></b></a>
   <div class="sep"></div>
   <a data-v="shoptet" onclick="go('shoptet')">🔁 K zápisu do Shoptetu</a>
   <a data-v="historie" onclick="go('historie')">🕘 Historie</a>
@@ -864,6 +865,35 @@ async ukolNovy(arg){
   $('#unn').focus();
 },
 
+async fotobox(arg){
+  setTitle('Fotobox');
+  const f=arg||window._fbTab||'ceka'; window._fbTab=f;
+  const D=await api('api/fotobox?f='+f);
+  const P=D.pocty||{}; const b=$('#fbbadge'); if(b) b.textContent=(P.ceka+P.fotky)||'';
+  const tab=(k,t)=>`<button class="btn small ${f===k?'':'sec'}" onclick="go('fotobox','${k}')">${t}${P[k]?` (${P[k]})`:''}</button>`;
+  const J={weight:'hmotnost (kg)',w:'šířka (cm)',h:'výška (cm)',d:'hloubka (cm)'};
+  const zm=r=>Object.entries(r.zmeny||{}).map(([k,v])=>`${J[k]||k}: <s class="mut">${v.stara||'–'}</s> → <b>${v.nova}</b>`).join('<br>')||'<span class="mut">beze změny</span>';
+  const kod=r=>`<a href="#" onclick="event.preventDefault();go('karta','${esc(r.kod)}')">${esc(r.kod)}</a> <span class="mut">${esc(r.nazev||'')}</span>`;
+  let body='';
+  if(f==='fotky'){
+    body=D.zaznamy.length?D.zaznamy.map(r=>{const g=r.galerie; const img=(u,o,c)=>`<div style="text-align:center;width:110px"><img src="${esc(u)}" style="width:100px;height:100px;object-fit:cover;border:3px solid ${c};border-radius:6px"><div class="mut" style="font-size:12px">${o}</div></div>`;
+      return `<div class="card"><div>${kod(r)} · měření ${esc(r.id)} · ${esc(r.ts)}</div>
+       <p class="mut">Výsledná galerie karty. Dokud neověříme chování importu, nic se nenahrazuje: současné fotky zůstanou a nové přibudou na konec.</p>
+       <div style="display:flex;flex-wrap:wrap;gap:8px">${g.stare.map(x=>img(x.url,'zůstane','#bbb')).join('')}${g.nove.map(x=>img(x.url,'přibude','#2e9d44')).join('')}${g.zmizi.map(x=>img(x.url,'zmizí','#d33')).join('')}</div>
+       <div style="margin-top:8px;display:flex;gap:6px"><button class="btn small ok" onclick="api('api/fotobox/fotky',{id:'${esc(r.id)}',schvalit:1}).then(()=>go('fotobox','fotky'))">✔ Schválit fotky</button><button class="btn small sec" onclick="if(confirm('Zahodit nové fotky?'))api('api/fotobox/fotky',{id:'${esc(r.id)}'}).then(()=>go('fotobox','fotky'))">✖ Zahodit</button></div>
+       <div class="mut" style="margin-top:4px">Schválené fotky zatím do Shoptetu nejdou – čekají na veřejné úložiště.</div></div>`}).join(''):'<div class="card mut">Žádné fotky ke schválení.</div>';
+  } else if(f==='noc'){
+    const N=await api('api/noc/nahled');
+    body=`<div class="card"><h3 style="margin-top:0">Noční import – co přesně odejde dnes v noci</h3>
+      ${N.polozky.length?`<table class="tbl"><tr><th>Kód</th><th>Změny</th></tr>${N.polozky.map(x=>`<tr><td>${esc(x.kod)}</td><td>${Object.entries(x.pole).map(([k,v])=>`${esc(J[k]||k)}: ${v.stara!==undefined?`<s class="mut">${esc(v.stara??'–')}</s> → `:''}<b>${esc(typeof v.nova==='object'?JSON.stringify(v.nova):v.nova)}</b>`).join('<br>')}</td></tr>`).join('')}</table>`:'<p class="mut">V noci se nic neodešle.</p>'}
+      <details style="margin-top:8px"><summary>Soubor pro Shoptet (XML)</summary><textarea readonly rows="10" style="width:100%;font-family:monospace;font-size:11px">${esc(N.xml)}</textarea></details></div>`;
+  } else {
+    body=D.zaznamy.length?`<div class="card"><table class="tbl"><tr><th>Karta</th><th>Měření</th><th>Změny</th><th>Stav</th>${f==='ceka'?'<th></th>':''}</tr>${D.zaznamy.map(r=>`<tr><td>${kod(r)}</td><td class="mut">${esc(r.id)}<br>${esc(r.ts)}</td><td>${zm(r)}${r.fotky.length?`<br>📷 ${r.fotky.length} fotek`:''}</td><td>${esc(r.stav)}${r.duvod?`<div class="mut">${esc(r.duvod)}</div>`:''}</td>${f==='ceka'?`<td style="white-space:nowrap"><button class="btn small ok" onclick="api('api/fotobox/schvalit',{id:'${esc(r.id)}'}).then(()=>go('fotobox','ceka'))">✔ Do nočního importu</button> <button class="btn small sec" onclick="api('api/fotobox/zamitnout',{id:'${esc(r.id)}'}).then(()=>go('fotobox','ceka'))">✖</button></td>`:''}</tr>`).join('')}</table></div>`:'<div class="card mut">Nic tu není.</div>';
+  }
+  $('#view').innerHTML=`<div class="card"><div style="display:flex;gap:6px;flex-wrap:wrap">${tab('ceka','Měření ke schválení')}${tab('fotky','Fotky ke schválení')}${tab('chyby','Chyby')}${tab('vse','Vše')}${tab('noc','🌙 Noční import – náhled')}</div>
+    <div class="mut" style="margin-top:8px">Složka fotoboxu: <code>${esc(D.slozka)}</code> ${D.slozka_ok?'✅':'⚠ není připojená'} ·
+     <label><input type="checkbox" ${D.zkusebni?'checked':''} onchange="api('api/fotobox/zkusebni',{zapnuto:this.checked}).then(()=>go('fotobox'))"> zkušební provoz (vše schvaluje David)</label></div></div>${body}`;
+},
 async rezervace(arg){
   const f=(arg&&arg.f)||'nachystat';
   setTitle('Rezervace');
